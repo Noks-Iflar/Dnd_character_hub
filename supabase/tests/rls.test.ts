@@ -789,3 +789,58 @@ describe('homebrew items', () => {
   })
 })
 
+
+describe('level-up', () => {
+  let ldb: PGlite
+  let velian = ''
+  let snap = ''
+  const choice = `'{"v": 1, "classItemId": "cls0000000000001", "className": "Воин", "toLevel": 10}'`
+
+  const levelUp = (uid: string, data = choice, value = `'10'`, extra = '') =>
+    runAs(
+      ldb,
+      uid,
+      `insert into public.changes (character_id, snapshot_id, kind, path, new_value, level_up${extra ? ', item_uuid' : ''})
+       values ('${velian}', '${snap}', 'level_up', 'level-up', ${value}, ${data}${extra ? `, '${extra}'` : ''}) returning id`,
+    )
+
+  beforeAll(async () => {
+    ldb = await createDb()
+    await ldb.exec(`
+      insert into auth.users values ('${GM}', 'gm@example.com'), ('${P1}', 'anya@example.com'), ('${P2}', 'dima@example.com');
+      update public.profiles set role = 'gm' where id = '${GM}';
+    `)
+    const c = await runAs(ldb, GM, `insert into public.characters (owner_id, name, foundry_actor_id) values ('${P1}', 'Velian', 'a1') returning id`)
+    if (!c.ok) throw new Error(c.error)
+    velian = String(c.rows[0]?.id)
+    const s = await runAs(ldb, GM, `insert into public.snapshots (character_id, data) values ('${velian}', '{}') returning id`)
+    if (!s.ok) throw new Error(s.error)
+    snap = String(s.rows[0]?.id)
+    await runAs(ldb, GM, `insert into public.library (uuid, source, pack, pack_label, category, type, name) values ('Compendium.x.Item.feat', 'ag', 'p', 'P', 'feats', 'feat', 'Атлет')`)
+  })
+
+  it('only the owner, with the choices, a whole level 2..20, nothing else attached', async () => {
+    expect((await levelUp(P2)).ok).toBe(false)
+    expect((await levelUp(P1, 'null')).ok).toBe(false)
+    expect((await levelUp(P1, choice, `'21'`)).ok).toBe(false)
+    expect((await levelUp(P1, choice, `'1'`)).ok).toBe(false)
+    expect((await levelUp(P1, choice, `'9.5'`)).ok).toBe(false)
+    expect((await levelUp(P1, choice, `'10'`, 'Compendium.x.Item.feat')).ok).toBe(false)
+    const other = await runAs(ldb, P1, `insert into public.changes (character_id, snapshot_id, path, new_value, level_up) values ('${velian}', '${snap}', 'system.currency.gp', '5', ${choice})`)
+    expect(other.ok).toBe(false)
+  })
+
+  it('one open level-up at a time; a new one after the GM rejects or applies it', async () => {
+    expect((await levelUp(P1)).ok).toBe(true)
+    expect((await levelUp(P1)).ok).toBe(false)
+    expect((await runAs(ldb, GM, `update public.changes set review = 'rejected' where kind = 'level_up'`)).ok).toBe(true)
+    expect((await levelUp(P1)).ok).toBe(true)
+    expect((await runAs(ldb, GM, `update public.changes set review = 'accepted', applied_at = now() where kind = 'level_up' and review is null`)).ok).toBe(true)
+    expect((await levelUp(P1, choice, `'11'`)).ok).toBe(true)
+  })
+
+  it('nobody rewrites the choices later', async () => {
+    expect((await runAs(ldb, GM, `update public.changes set level_up = '{"v": 1}'`)).ok).toBe(false)
+    expect((await runAs(ldb, P1, `update public.changes set level_up = '{"v": 1}' returning id`)).ok).toBe(false)
+  })
+})
