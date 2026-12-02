@@ -87,7 +87,8 @@ export function parseClassesExport(text: string): CatalogParse {
       itemType: str(f.type),
       itemSubtype: str(f.subtype) || null,
       level: num(f.level),
-      data: { description: str(f.description) ?? '', requirements: str(f.requirements) },
+      // foundAt: the world lacks the pack the class points at, the same id was found in another pack
+      data: { description: str(f.description) ?? '', requirements: str(f.requirements), ...(str(f.foundAt) ? { foundAt: str(f.foundAt), foundIn: str(f.foundIn) } : {}) },
     })
   }
   const lists = isObject(raw.spellLists) ? raw.spellLists : {}

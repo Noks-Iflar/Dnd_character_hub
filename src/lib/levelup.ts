@@ -1,9 +1,11 @@
 // Level-up, phase 1: the player makes the level-up choices in the app, the GM accepts them and
 // levels the character in Foundry's own advancement dialog with those choices.
-// What a level gives comes from the class/subclass `system.advancement` in the snapshot
-// (dnd5e 6.1, see fixtures/snapshots/party.json): HitPoints, ItemGrant, AbilityScoreImprovement,
-// Subclass, ScaleValue, Trait. Anything else is listed for the GM to choose in Foundry.
+// What a level gives comes from `system.advancement` of the class, its subclass and the features
+// they granted (dnd5e 6.1, see fixtures/levelup/*: real exports before and after a level-up):
+// HitPoints, ItemGrant, AbilityScoreImprovement, Subclass, ScaleValue, Trait, ItemChoice.
+// Names of features and spell lists come from the class catalog (lib/class-catalog.ts).
 
+import { normUuid, spellListKey } from './class-catalog'
 import { arr, get, isObject, num, str, type JsonObject } from './snapshot/read'
 import type { Change } from './snapshot/changes'
 import { ABILITIES, ABILITY_LABEL, SKILL_LABEL, type AbilityKey } from './snapshot/sheet'
@@ -34,6 +36,30 @@ export type TraitOption = {
 
 export type ScaleChange = { title: string; from: string; to: string; spells: boolean }
 
+/** Which spells an ItemChoice offers: circles from..to, from these lists (empty: any list). */
+export type SpellFilter = { lists: string[]; minLevel: number; maxLevel: number }
+
+/** An ItemChoice (cantrips, spells, invocations, fighting styles...) at the new level. */
+export type ChoiceOption = {
+  advId: string
+  title: string
+  /** how many new ones to pick (0: only an optional replacement) */
+  count: number
+  /** one earlier pick may be swapped for a new one */
+  replacement: boolean
+  kind: 'spell' | 'pool'
+  /** the advancement's explanation (HTML from Foundry) */
+  hint: string
+  spells: SpellFilter | null
+  /** compendium uuids to choose from (kind "pool") */
+  pool: string[]
+  /** earlier picks of this advancement still on the character: candidates for a replacement */
+  current: { itemId: string; name: string }[]
+}
+
+/** Something the level gives that the app cannot offer as a list: the player writes a wish, the GM picks in Foundry. */
+export type ManualChoice = { key: string; title: string; detail: string }
+
 /** What the next level of one class gives, read from the snapshot. */
 export type LevelUpPlan = {
   classItemId: string
@@ -47,19 +73,27 @@ export type LevelUpPlan = {
   conMod: number
   /** dnd5e "avg": half the die + 1 (the CON modifier is added by Foundry) */
   hpAverage: number
-  /** features granted automatically: compendium uuids */
+  /** extra hit points per level from effects (Tough: +2) */
+  hpPerLevel: number
+  /** features granted automatically: normalised compendium uuids */
   grants: string[]
   asi: AsiOption | null
   /** the class gets its subclass at this level and has none yet */
   subclass: { advId: string } | null
   traits: TraitOption[]
+  choices: ChoiceOption[]
   scales: ScaleChange[]
-  /** how many new spells/cantrips the scales allow (0 when not a caster) */
+  /**
+   * How many new spells/cantrips the scales allow, for casters that prepare spells from their list
+   * (0 when the class picks spells through ItemChoice, see `choices`)
+   */
   newSpells: number
   /** highest spell circle at the new level (0: not a caster) */
   maxSpellLevel: number
-  /** advancements the app cannot offer: the GM chooses in Foundry */
-  manual: string[]
+  /** spell lists of the class and subclass (spellListKey) */
+  spellLists: string[]
+  /** choices the app cannot offer as a list */
+  manual: ManualChoice[]
 }
 
 export type LevelUpForm = {
@@ -73,7 +107,13 @@ export type LevelUpForm = {
   asi: { advId: string; kind: 'asi'; increases: Partial<Record<AbilityKey, number>> } | { advId: string; kind: 'feat'; uuid: string; name: string } | null
   subclass: { advId: string; uuid: string; name: string } | null
   traits: { advId: string; title: string; chosen: string[] }[]
+  choices: { advId: string; title: string; chosen: { uuid: string; name: string }[]; replace: { itemId: string; name: string; with: { uuid: string; name: string } | null } | null }[]
+  manual: { key: string; title: string; text: string }[]
   spells: { uuid: string; name: string }[]
+  /** names of the features the level grants (from the catalog) */
+  granted: string[]
+  /** granted features the catalog does not know: the GM adds them by hand */
+  missing: string[]
   notes: string
 }
 
@@ -82,6 +122,15 @@ const ADVANCEMENT_RU: Record<string, string> = {
   Size: 'размер',
   SpellcastingValue: 'заклинания',
 }
+
+const TRAIT_POOL_RU: [RegExp, string][] = [
+  [/^weapon:/, 'вид оружия'],
+  [/^armor:/, 'доспехи'],
+  [/^tool:/, 'инструменты'],
+  [/^languages:/, 'язык'],
+  [/^saves:/, 'спасбросок'],
+  [/^di:|^dr:|^dv:|^ci:/, 'сопротивление'],
+]
 
 function advancements(item: JsonObject): JsonObject[] {
   const adv = get(item, 'system', 'advancement')
@@ -121,6 +170,80 @@ function subclassOf(source: JsonObject, classIdentifier: string): JsonObject | n
 
 const abilityMod = (score: number) => Math.floor((score - 10) / 2)
 
+/** Hit points per level from active effects on items and the actor (Tough adds 2). */
+function hpPerLevelBonus(source: JsonObject): number {
+  let total = num(get(source, 'system', 'attributes', 'hp', 'bonuses', 'level')) ?? 0
+  for (const item of arr(source.items).filter(isObject)) {
+    for (const effect of arr(item.effects).filter(isObject)) {
+      if (effect.disabled === true || effect.transfer === false) continue
+      const changes = arr(get(effect, 'system', 'changes')).concat(arr(effect.changes))
+      for (const c of changes) {
+        const isAdd = get(c, 'type') === 'add' || get(c, 'mode') === 2
+        const value = num(get(c, 'value'))
+        if (get(c, 'key') === 'system.attributes.hp.bonuses.level' && isAdd && value !== null) total += value
+      }
+    }
+  }
+  return total
+}
+
+/** Items on the actor that an advancement of `owner` granted (flags.dnd5e.advancementOrigin "<owner>.<adv>"). */
+function grantedBy(source: JsonObject, ownerId: string): JsonObject[] {
+  return arr(source.items).filter(
+    (i): i is JsonObject => isObject(i) && String(get(i, 'flags', 'dnd5e', 'advancementRoot') ?? '').startsWith(`${ownerId}.`) && i._id !== ownerId,
+  )
+}
+
+/** ItemChoice at a level: count, replacement and what it offers. */
+function itemChoice(source: JsonObject, adv: JsonObject, level: number, classLists: string[], maxSpellLevel: number, ownerName: string): ChoiceOption | ManualChoice | null {
+  const cfg = isObject(adv.configuration) ? adv.configuration : {}
+  const step = get(cfg, 'choices', String(level))
+  const count = num(get(step, 'count')) ?? 0
+  const replacement = get(step, 'replacement') === true
+  if (count <= 0 && !replacement) return null
+  const advId = str(adv._id) ?? ''
+  const restriction = isObject(cfg.restriction) ? cfg.restriction : {}
+  const pool = arr(cfg.pool)
+    .map((p) => (typeof p === 'string' ? p : str(get(p, 'uuid'))))
+    .filter((u): u is string => !!u)
+    .map(normUuid)
+  const lists = arr(restriction.list).filter((l): l is string => typeof l === 'string')
+  const levelRule = str(restriction.level) ?? ''
+  const isSpell = isSpellChoice(adv)
+  const hint = str(adv.hint) ?? ''
+  const shortOwner = ownerName.replace(/\s*\[[^\]]*\]\s*$/, '')
+  const title = str(adv.title) || str(adv.name) || (isSpell && levelRule === '0' ? 'Заговоры' : shortOwner || (isSpell ? 'Заклинания' : 'Выбор'))
+  // earlier picks still on the actor (replaced ones are gone)
+  const added = get(adv, 'value', 'added')
+  const ids = isObject(added) ? Object.values(added).flatMap((byLevel) => (isObject(byLevel) ? Object.keys(byLevel) : [])) : []
+  const items = arr(source.items).filter(isObject)
+  const current = ids
+    .map((id) => items.find((i) => i._id === id))
+    .filter((i): i is JsonObject => !!i)
+    .map((i) => ({ itemId: String(i._id), name: str(i.name) ?? '?' }))
+  if (isSpell) {
+    const n = Number(levelRule)
+    const [minLevel, maxLevel] =
+      levelRule === '0' ? [0, 0] : levelRule === 'available' ? [0, maxSpellLevel] : levelRule === 'availableNoCantrips' ? [1, maxSpellLevel] : Number.isFinite(n) && levelRule ? [n, n] : [0, maxSpellLevel]
+    const spellLists = lists.map((l) => {
+      const [type, id] = l.split(':')
+      return type === 'subclass' ? spellListKey('subclass', id ?? '') : spellListKey('class', id ?? '')
+    })
+    return { advId, title, count, replacement, kind: 'spell', hint, spells: { lists: spellLists.length ? spellLists : lists.length ? [] : classLists, minLevel, maxLevel }, pool: [], current }
+  }
+  if (pool.length) return { advId, title, count, replacement, kind: 'pool', hint, spells: null, pool, current }
+  // Chosen by type in Foundry (invocations, maneuvers...): the app only takes a wish
+  if (count <= 0) return null
+  return { key: `choice:${advId}`, title, detail: `выбери ${count}` }
+}
+
+const isManual = (c: ChoiceOption | ManualChoice): c is ManualChoice => 'detail' in c
+
+function isSpellChoice(adv: JsonObject): boolean {
+  const cfg = isObject(adv.configuration) ? adv.configuration : {}
+  return cfg.type === 'spell' || arr(get(cfg, 'restriction', 'list')).length > 0 || !!str(get(cfg, 'restriction', 'level'))
+}
+
 /** Options for raising one class by a level; null when the class is missing or at 20. */
 export function levelUpPlan(source: JsonObject, classItemId: string): LevelUpPlan | null {
   const cls = classItems(source).find((c) => c._id === classItemId)
@@ -146,22 +269,37 @@ export function levelUpPlan(source: JsonObject, classItemId: string): LevelUpPla
     hitDie,
     conMod: abilityMod(scores.con),
     hpAverage: hitDie / 2 + 1,
+    hpPerLevel: hpPerLevelBonus(source),
     grants: [],
     asi: null,
     subclass: null,
     traits: [],
+    choices: [],
     scales: [],
     newSpells: 0,
     maxSpellLevel: Math.max(spellCircle(cls, toLevel), sub ? spellCircle(sub, toLevel) : 0),
+    spellLists: [spellListKey('class', identifier), ...(sub && str(get(sub, 'system', 'identifier')) ? [spellListKey('subclass', String(get(sub, 'system', 'identifier')))] : [])],
     manual: [],
   }
+  let picksSpells = false
 
-  for (const [owner, item] of [['class', cls], ['subclass', sub]] as const) {
-    if (!item) continue
+  // Features granted by the class keep advancements of their own (Weapon Mastery picks weapons at 4, 10, 16)
+  const owners: ['class' | 'subclass' | 'feature', JsonObject][] = [['class', cls]]
+  if (sub) owners.push(['subclass', sub])
+  for (const f of grantedBy(source, classItemId)) owners.push(['feature', f])
+  for (const [owner, item] of owners) {
     for (const adv of advancements(item)) {
       const type = str(adv.type) ?? ''
       const advId = str(adv._id) ?? ''
-      const title = str(adv.title) || str(adv.name) || ''
+      const title = str(adv.title) || str(adv.name) || (owner === 'feature' ? (str(item.name) ?? '') : '')
+      if (type === 'ItemChoice') {
+        if (isSpellChoice(adv)) picksSpells = true
+        const c = itemChoice(source, adv, toLevel, plan.spellLists, plan.maxSpellLevel, str(item.name) ?? '')
+        if (c && isManual(c)) plan.manual.push(c)
+        else if (c) plan.choices.push(c)
+        continue
+      }
+      if (owner === 'feature' && type === 'ScaleValue') continue
       if (type === 'ScaleValue') {
         const from = scaleAt(adv, fromLevel)
         const to = scaleAt(adv, toLevel)
@@ -178,7 +316,7 @@ export function levelUpPlan(source: JsonObject, classItemId: string): LevelUpPla
       if (type === 'ItemGrant') {
         for (const it of arr(get(adv, 'configuration', 'items'))) {
           const uuid = str(get(it, 'uuid'))
-          if (uuid) plan.grants.push(uuid)
+          if (uuid) plan.grants.push(normUuid(uuid))
         }
       } else if (type === 'AbilityScoreImprovement' && owner === 'class') {
         const cfg = isObject(adv.configuration) ? adv.configuration : {}
@@ -200,14 +338,21 @@ export function levelUpPlan(source: JsonObject, classItemId: string): LevelUpPla
           const pool = arr(get(choice, 'pool')).filter((p): p is string => typeof p === 'string')
           const options = traitOptions(pool, mode, skills)
           if (count > 0 && options) plan.traits.push({ advId, title: title || (mode === 'expertise' ? 'Экспертность' : 'Навыки'), mode, count, options })
-          else if (count > 0) plan.manual.push(title || 'выбор умений')
+          else if (count > 0) plan.manual.push({ key: `trait:${advId}`, title: title || 'Выбор', detail: `выбери ${count}${poolLabel(pool)}` })
         }
-      } else {
-        plan.manual.push(title || ADVANCEMENT_RU[type] || type)
+      } else if (owner !== 'feature' || type !== 'AbilityScoreImprovement') {
+        plan.manual.push({ key: `adv:${advId}`, title: title || ADVANCEMENT_RU[type] || type, detail: 'выбор в Foundry' })
       }
     }
   }
+  // Classes that pick spells through ItemChoice get them in `choices`; the scale only counts them
+  if (picksSpells) plan.newSpells = 0
   return plan
+}
+
+function poolLabel(pool: string[]): string {
+  const label = TRAIT_POOL_RU.find(([re]) => pool.some((p) => re.test(p)))?.[1]
+  return label ? ` (${label})` : ''
 }
 
 /**
@@ -247,14 +392,18 @@ export function emptyLevelUp(plan: LevelUpPlan): LevelUpForm {
     asi: plan.asi ? { advId: plan.asi.advId, kind: 'asi', increases: {} } : null,
     subclass: null,
     traits: plan.traits.map((t) => ({ advId: t.advId, title: t.title, chosen: [] })),
+    choices: plan.choices.map((c) => ({ advId: c.advId, title: c.title, chosen: [], replace: null })),
+    manual: plan.manual.map((m) => ({ key: m.key, title: m.title, text: '' })),
     spells: [],
+    granted: [],
+    missing: [],
     notes: '',
   }
 }
 
-/** HP the new level adds (with the CON modifier), at least 1. */
-export function hpGain(plan: Pick<LevelUpPlan, 'hpAverage' | 'conMod'>, hp: LevelUpForm['hp']): number {
-  return Math.max(1, (hp.mode === 'avg' ? plan.hpAverage : hp.roll) + plan.conMod)
+/** HP the new level adds (with the CON modifier and per-level bonuses like Tough), at least 1. */
+export function hpGain(plan: Pick<LevelUpPlan, 'hpAverage' | 'conMod' | 'hpPerLevel'>, hp: LevelUpForm['hp']): number {
+  return Math.max(1, (hp.mode === 'avg' ? plan.hpAverage : hp.roll) + plan.conMod) + plan.hpPerLevel
 }
 
 /** What still needs fixing before sending, in Russian. */
@@ -283,16 +432,23 @@ export function levelUpProblems(plan: LevelUpPlan, f: LevelUpForm): string[] {
     if (chosen.length !== need) out.push(`${t.title}: выбери ${need}.`)
     else if (chosen.some((c) => !t.options.includes(c))) out.push(`${t.title}: недопустимый выбор.`)
   }
+  for (const c of plan.choices) {
+    const picked = f.choices.find((x) => x.advId === c.advId)
+    const chosen = picked?.chosen ?? []
+    if (c.count > 0 && chosen.length !== c.count) out.push(`${c.title}: выбери ${c.count}.`)
+    if (picked?.replace && !picked.replace.with) out.push(`${c.title}: выбери, на что заменить «${picked.replace.name}».`)
+  }
   if (f.spells.length > plan.newSpells) out.push(`Заклинаний можно выбрать не больше ${plan.newSpells}.`)
+  if (f.manual.some((m) => m.text.length > 300)) out.push('Пожелание к выбору слишком длинное.')
   if (f.notes.length > 2000) out.push('Пожелания слишком длинные.')
   return out
 }
 
 /** Short Russian lines for the GM screen and the sheet. */
-export function levelUpSummary(f: LevelUpForm, conMod?: number): string[] {
+export function levelUpSummary(f: LevelUpForm, plan?: Pick<LevelUpPlan, 'hpAverage' | 'conMod' | 'hpPerLevel'>): string[] {
   const out = [`${f.className}: ${f.fromLevel} → ${f.toLevel} уровень`]
   const hp = f.hp.mode === 'avg' ? 'среднее' : `бросок ${f.hp.roll}`
-  out.push(conMod === undefined ? `Хиты: ${hp}` : `Хиты: ${hp}, ${conMod >= 0 ? '+' : ''}${conMod} ТЕЛ`)
+  out.push(plan === undefined ? `Хиты: ${hp}` : `Хиты: ${hp}, всего +${hpGain(plan, f.hp)} (с ТЕЛ${plan.hpPerLevel ? ' и чертами' : ''})`)
   const asi = f.asi
   if (asi?.kind === 'asi') {
     const parts = ABILITIES.filter((k) => asi.increases[k]).map((k) => `${ABILITY_LABEL[k]} +${asi.increases[k]}`)
@@ -300,7 +456,14 @@ export function levelUpSummary(f: LevelUpForm, conMod?: number): string[] {
   } else if (asi?.kind === 'feat') out.push(`Черта: ${asi.name}`)
   if (f.subclass) out.push(`Подкласс: ${f.subclass.name}`)
   for (const t of f.traits) if (t.chosen.length) out.push(`${t.title}: ${t.chosen.map(traitLabel).join(', ')}`)
+  for (const c of f.choices) {
+    if (c.chosen.length) out.push(`${c.title}: ${c.chosen.map((x) => x.name).join(', ')}`)
+    if (c.replace?.with) out.push(`${c.title}: заменить «${c.replace.name}» на «${c.replace.with.name}»`)
+  }
+  for (const m of f.manual) out.push(`${m.title}: ${m.text.trim() || 'выбрать в Foundry'}`)
   if (f.spells.length) out.push(`Заклинания: ${f.spells.map((s) => s.name).join(', ')}`)
+  if (f.granted.length) out.push(`Новые умения: ${f.granted.join(', ')}`)
+  if (f.missing.length) out.push(`Добавить вручную (нет в компендиумах): ${f.missing.join(', ')}`)
   if (f.notes.trim()) out.push(`Пожелания: ${f.notes.trim()}`)
   return out
 }
@@ -320,7 +483,11 @@ export function parseLevelUp(v: unknown): LevelUpForm | null {
     asi: o.asi ?? null,
     subclass: o.subclass ?? null,
     traits: Array.isArray(o.traits) ? o.traits : [],
+    choices: Array.isArray(o.choices) ? o.choices : [],
+    manual: Array.isArray(o.manual) ? o.manual : [],
     spells: Array.isArray(o.spells) ? o.spells : [],
+    granted: Array.isArray(o.granted) ? o.granted.filter((m): m is string => typeof m === 'string') : [],
+    missing: Array.isArray(o.missing) ? o.missing.filter((m): m is string => typeof m === 'string') : [],
     notes: typeof o.notes === 'string' ? o.notes : '',
   }
 }

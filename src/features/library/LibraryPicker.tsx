@@ -25,10 +25,12 @@ type Props = {
   onPick: (row: LibraryRow) => void
   /** small text after the name, e.g. the source */
   detail?: (row: LibraryRow) => string
+  /** with an empty query, show every fitting entry when there are this many or fewer */
+  browse?: number
 }
 
 /** Search in the library and pick one entry. */
-export function LibraryPicker({ label, placeholder, filter, onPick, detail }: Props) {
+export function LibraryPicker({ label, placeholder, filter, onPick, detail, browse = 0 }: Props) {
   const [rows, setRows] = useState<LibraryRow[] | null>(cache)
   const [query, setQuery] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -44,7 +46,14 @@ export function LibraryPicker({ label, placeholder, filter, onPick, detail }: Pr
     }
   }, [])
   const q = query.trim().toLowerCase()
-  const found = q.length < 2 || !rows ? [] : rows.filter((r) => filter(r) && `${r.name} ${r.nameEn ?? ''}`.toLowerCase().includes(q)).slice(0, 12)
+  const all = q.length < 2 && browse > 0 && rows ? rows.filter(filter) : null
+  const found = all
+    ? all.length <= browse
+      ? [...all].sort((a, b) => a.name.localeCompare(b.name, 'ru'))
+      : []
+    : q.length < 2 || !rows
+      ? []
+      : rows.filter((r) => filter(r) && `${r.name} ${r.nameEn ?? ''}`.toLowerCase().includes(q)).slice(0, 12)
   return (
     <div className="form">
       <label className="field">
@@ -63,7 +72,8 @@ export function LibraryPicker({ label, placeholder, filter, onPick, detail }: Pr
           ))}
         </div>
       )}
-      {q.length >= 2 && rows && found.length === 0 && <span className="muted small">Ничего не нашлось.</span>}
+      {all && all.length > browse && <span className="muted small">Подходит {all.length}: начни вводить название.</span>}
+      {((q.length >= 2 && rows) || all) && found.length === 0 && !(all && all.length > browse) && <span className="muted small">Ничего не нашлось.</span>}
     </div>
   )
 }

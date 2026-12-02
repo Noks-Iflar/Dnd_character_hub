@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router'
 import { AppHeader } from '../../components/AppHeader'
 import { BrushButton } from '../../components/BrushButton'
+import { emptyLookup, loadCatalogFor, type CatalogLookup } from '../../lib/class-catalog'
 import { addLevelUpChange, getCharacter, latestSnapshot, listChanges, type Character, type StoredSnapshot } from '../../lib/db'
 import { defaultRandomDie } from '../../lib/dice/dice'
 import {
@@ -20,6 +21,8 @@ import {
 import type { Change } from '../../lib/snapshot/changes'
 import { ABILITIES, ABILITY_LABEL } from '../../lib/snapshot/sheet'
 import { LibraryPicker } from '../library/LibraryPicker'
+import { grantedNames, knownSpellNames, missingGrants, spellFits } from '../../lib/levelup-catalog'
+import { ChoiceSection, GrantsList, ManualChoices, SubclassChoice } from './LevelUpChoices'
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const signed = (n: number) => (n >= 0 ? `+${n}` : String(n))
@@ -60,15 +63,32 @@ export function LevelUpPage() {
   const inGame = data?.character?.status === 'in_game'
   const problems = plan && current ? levelUpProblems(plan, current) : []
   const set = (patch: Partial<LevelUpForm>) => current && setForm({ ...current, ...patch })
+  const [lookup, setLookup] = useState<CatalogLookup>(emptyLookup)
+  const [catalogError, setCatalogError] = useState(false)
+
+  useEffect(() => {
+    if (!plan) return
+    let cancelled = false
+    const uuids = [...plan.grants, ...plan.choices.flatMap((c) => c.pool)]
+    const lists = [...new Set([...plan.spellLists, ...plan.choices.flatMap((c) => c.spells?.lists ?? [])])]
+    loadCatalogFor(plan.classIdentifier, uuids, lists).then(
+      (l) => !cancelled && (setLookup(l), setCatalogError(false)),
+      () => !cancelled && (setLookup(emptyLookup()), setCatalogError(true)),
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [plan])
 
   async function send() {
     if (!current) return
     setBusy(true)
     setError(null)
     try {
-      await addLevelUpChange({ characterId: id, form: current })
+      const ready = plan ? { ...current, granted: grantedNames(plan, lookup), missing: missingGrants(plan, lookup) } : current
+      await addLevelUpChange({ characterId: id, form: ready })
       setSent(true)
-      setData((d) => (d ? { ...d, changes: [...d.changes, { id: 'new', kind: 'level_up', path: 'level-up', oldValue: null, newValue: current.toLevel, createdAt: new Date().toISOString(), appliedAt: null, levelUp: current }] } : d))
+      setData((d) => (d ? { ...d, changes: [...d.changes, { id: 'new', kind: 'level_up', path: 'level-up', oldValue: null, newValue: current.toLevel, createdAt: new Date().toISOString(), appliedAt: null, levelUp: ready }] } : d))
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -125,7 +145,10 @@ export function LevelUpPage() {
       {data && !pending && !inGame && chosenClass && !plan && <p className="muted">Этот класс уже на максимальном уровне.</p>}
 
       {!pending && !inGame && plan && current && (
-        <LevelUpForm plan={plan} form={current} set={set} />
+        <>
+          {catalogError && <p className="muted small">Каталог классов не загрузился: названия умений и списки заклинаний не показаны.</p>}
+          <LevelUpForm plan={plan} form={current} set={set} lookup={lookup} known={knownSpellNames(Array.isArray(source?.items) ? source.items : [])} />
+        </>
       )}
 
       {!pending && !inGame && plan && current && (
@@ -133,7 +156,7 @@ export function LevelUpPage() {
           <h2 className="section-title">Итог</h2>
           <div className="card homebrew-summary">
             <ul className="plain-list">
-              {levelUpSummary(current, plan.conMod).map((line) => (
+              {levelUpSummary(current, plan).map((line) => (
                 <li key={line}>{line}</li>
               ))}
             </ul>
@@ -154,7 +177,9 @@ export function LevelUpPage() {
   )
 }
 
-function LevelUpForm({ plan, form, set }: { plan: LevelUpPlan; form: LevelUpForm; set: (patch: Partial<LevelUpForm>) => void }) {
+type FormProps = { plan: LevelUpPlan; form: LevelUpForm; set: (patch: Partial<LevelUpForm>) => void; lookup: CatalogLookup; known: ReadonlySet<string> }
+
+function LevelUpForm({ plan, form, set, lookup, known }: FormProps) {
   // One roll per visit: switching to the average and back keeps the first result
   const [rolled] = useState(() => defaultRandomDie(plan.hitDie))
   const asi = plan.asi
@@ -183,7 +208,8 @@ function LevelUpForm({ plan, form, set }: { plan: LevelUpPlan; form: LevelUpForm
         </button>
       </div>
       <span className="muted small">
-        Среднее — {plan.hpAverage}, к броску и среднему прибавляется модификатор ТЕЛ ({signed(plan.conMod)}). Бросок один, перебросить нельзя.
+        Среднее — {plan.hpAverage}, к броску и среднему прибавляется модификатор ТЕЛ ({signed(plan.conMod)})
+        {plan.hpPerLevel ? ` и ещё ${signed(plan.hpPerLevel)} за уровень от черт` : ''}. Бросок один, перебросить нельзя.
       </span>
 
       {asi && (
@@ -246,26 +272,7 @@ function LevelUpForm({ plan, form, set }: { plan: LevelUpPlan; form: LevelUpForm
         </>
       )}
 
-      {plan.subclass && (
-        <>
-          <h2 className="section-title">Подкласс</h2>
-          {form.subclass ? (
-            <div className="card base-picked">
-              <strong className="grow">{form.subclass.name}</strong>
-              <BrushButton variant="link" onClick={() => set({ subclass: null })}>
-                Сменить
-              </BrushButton>
-            </div>
-          ) : (
-            <LibraryPicker
-              label={`Найти подкласс (${plan.className})`}
-              placeholder="Название подкласса"
-              filter={(r) => r.type === 'subclass'}
-              onPick={(r) => plan.subclass && set({ subclass: { advId: plan.subclass.advId, uuid: r.uuid, name: r.name } })}
-            />
-          )}
-        </>
-      )}
+      <SubclassChoice plan={plan} form={form} set={set} lookup={lookup} />
 
       {plan.traits.map((t) => {
         const chosen = form.traits.find((x) => x.advId === t.advId)?.chosen ?? []
@@ -288,20 +295,25 @@ function LevelUpForm({ plan, form, set }: { plan: LevelUpPlan; form: LevelUpForm
         )
       })}
 
-      {(plan.grants.length > 0 || plan.scales.length > 0 || plan.manual.length > 0) && (
+      {plan.choices.map((c) => (
+        <ChoiceSection key={c.advId} choice={c} form={form} set={set} lookup={lookup} known={known} />
+      ))}
+
+      <ManualChoices plan={plan} form={form} set={set} />
+
+      {(plan.grants.length > 0 || plan.scales.length > 0) && (
         <>
           <h2 className="section-title">Что ещё даст уровень</h2>
-          <ul className="plain-list">
-            {plan.grants.length > 0 && <li>Новые умения класса: {plan.grants.length} — появятся сами, когда мастер поднимет уровень.</li>}
-            {plan.scales.map((s) => (
-              <li key={s.title}>
-                {s.title}: {s.from} → <strong>{s.to}</strong>
-              </li>
-            ))}
-            {plan.manual.map((m) => (
-              <li key={m}>{m}: выберешь вместе с мастером в Foundry.</li>
-            ))}
-          </ul>
+          <GrantsList plan={plan} lookup={lookup} />
+          {plan.scales.length > 0 && (
+            <ul className="plain-list">
+              {plan.scales.map((s) => (
+                <li key={s.title}>
+                  {s.title}: {s.from} → <strong>{s.to}</strong>
+                </li>
+              ))}
+            </ul>
+          )}
         </>
       )}
 
@@ -327,7 +339,7 @@ function LevelUpForm({ plan, form, set }: { plan: LevelUpPlan; form: LevelUpForm
             <LibraryPicker
               label="Найти заклинание"
               placeholder="Например: огненный шар"
-              filter={(r) => r.category === 'spells' && (r.level ?? 0) <= plan.maxSpellLevel && !form.spells.some((s) => s.uuid === r.uuid)}
+              filter={(r) => !form.spells.some((s) => s.uuid === r.uuid) && spellFits(r, { lists: plan.spellLists, minLevel: 0, maxLevel: plan.maxSpellLevel }, lookup, known)}
               detail={(r) => (r.level ? `${r.level} круг` : 'заговор')}
               onPick={(r) => set({ spells: [...form.spells, { uuid: r.uuid, name: r.name }] })}
             />
