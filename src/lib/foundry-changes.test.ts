@@ -60,4 +60,30 @@ describe('buildChangesFile', () => {
       { actorId: 'actorA', name: 'c1', changeIds: ['a4'], changes: [{ kind: 'set', path: 'system.currency.sp', value: 3, was: 1 }] },
     ])
   })
+
+  it('an accepted homebrew item goes to the file as Foundry data over its library base', () => {
+    const file = buildChangesFile(
+      [character('c1', 'actorA')],
+      [
+        change({
+          id: 'h1', kind: 'add_homebrew', path: 'add-homebrew', newValue: 1, createdAt: '2026-11-16T10:00:00Z',
+          itemName: 'Щит Рыцаря', itemUuid: 'Compendium.x.Item.shield',
+          homebrew: { v: 1, name: 'Щит Рыцаря', description: '', baseUuid: 'Compendium.x.Item.shield', baseType: 'equipment', baseSubtype: 'shield', rarity: 'veryRare', acBonus: 2 },
+        }),
+        change({ id: 'h2', kind: 'add_homebrew', path: 'add-homebrew', newValue: 1, createdAt: '2026-11-16T11:00:00Z', itemName: 'Нет', homebrew: { v: 1, name: 'Нет' }, review: null }),
+      ],
+    )
+    const [only] = file.characters
+    expect(only?.changeIds).toEqual(['h1'])
+    expect(only?.changes).toEqual([
+      {
+        kind: 'add_homebrew',
+        name: 'Щит Рыцаря',
+        base: 'Compendium.x.Item.shield',
+        addProperties: ['mgc'],
+        data: { name: 'Щит Рыцаря', flags: { dndhub: { homebrew: true } }, system: { rarities: ['veryRare'], attunement: '', armor: { magicalBonus: '2' } } },
+      },
+    ])
+  })
 })
+

@@ -64,6 +64,21 @@ describe('applyChanges', () => {
     expect(editedPaths.has('system.currency.gp')).toBe(true)
   })
 
+  it('shows a homebrew item waiting for the GM in the inventory, with its summary', () => {
+    const hb: Change = {
+      id: 'h1', kind: 'add_homebrew', path: 'add-homebrew', oldValue: null, newValue: 1, createdAt: '2026-11-16T10:00:00Z', appliedAt: null,
+      itemName: 'Щит Рыцаря', itemType: 'equipment', itemUuid: 'Compendium.x.Item.shield',
+      homebrew: { v: 1, name: 'Щит Рыцаря', description: 'Тяжёлый <щит>', rarity: 'veryRare', attunement: true, baseName: 'Щит', acBonus: 2 },
+    }
+    const { snapshot: edited, editedPaths } = applyChanges(snapshot, [hb])
+    const item = (edited.source.items as Record<string, unknown>[]).find((i) => i._id === 'pending-h1') as Record<string, any>
+    expect(item.name).toBe('Щит Рыцаря')
+    expect(item.flags.dndhub).toEqual({ pending: true, homebrew: true, uuid: 'Compendium.x.Item.shield' })
+    expect(item.system.description.value).toBe('<p><em>Основа: Щит · очень редкий, требует настройки · +2 к КД</em></p><p>Тяжёлый &lt;щит&gt;</p>')
+    expect(editedPaths.has('add-homebrew')).toBe(true)
+    expect(applyChanges(snapshot, [{ ...hb, review: 'rejected' }]).snapshot.source.items).toHaveLength(1)
+  })
+
   it('adds library items as pending inventory entries', () => {
     const add: Change = {
       id: 'c42',

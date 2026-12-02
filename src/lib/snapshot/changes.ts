@@ -1,5 +1,6 @@
 import { arr, isObject, type JsonObject } from './read'
 import type { Snapshot } from './types'
+import { descriptionHtml, formSummary, parseForm } from '../homebrew'
 
 export type ChangeValue = number | boolean
 
@@ -9,10 +10,13 @@ export type Review = 'accepted' | 'rejected' | null
 /**
  * One journal entry. kind "set": "field at `path` became `newValue`".
  * kind "add_item": add `newValue` pieces of the library item `itemUuid` (path is "add-item").
+ * kind "add_homebrew": a player-made item described by `homebrew` (path is "add-homebrew"); `itemUuid` is its library base.
  */
 export type Change = {
   id: string
-  kind?: 'set' | 'add_item'
+  kind?: 'set' | 'add_item' | 'add_homebrew'
+  /** the homebrew form (see lib/homebrew.ts), only for kind add_homebrew */
+  homebrew?: unknown
   itemUuid?: string | null
   itemName?: string | null
   itemType?: string | null
@@ -43,6 +47,7 @@ export function isEditablePath(path: string): boolean {
 export const itemPath = (itemId: string, field: string): string => `items.${itemId}.system.${field}`
 
 export const ADD_ITEM_PATH = 'add-item'
+export const ADD_HOMEBREW_PATH = 'add-homebrew'
 
 /** Id of the placeholder item shown on the sheet until the GM adds the real one in Foundry. */
 export const pendingItemId = (changeId: string): string => `pending-${changeId}`
@@ -94,6 +99,19 @@ export function applyChanges(snapshot: Snapshot, changes: Change[]): { snapshot:
   const ordered = [...changes].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   for (const change of ordered) {
     if (change.review === 'rejected') continue
+    if (change.kind === 'add_homebrew') {
+      if (!change.itemName) continue
+      const items = Array.isArray(source.items) ? source.items : (source.items = [])
+      items.push({
+        _id: pendingItemId(change.id),
+        name: change.itemName,
+        type: change.itemType ?? 'equipment',
+        system: { quantity: 1, equipped: false, description: { value: homebrewDescription(change.homebrew) } },
+        flags: { dndhub: { pending: true, homebrew: true, uuid: change.itemUuid ?? null } },
+      })
+      editedPaths.add(ADD_HOMEBREW_PATH)
+      continue
+    }
     if (change.kind === 'add_item') {
       if (typeof change.newValue !== 'number' || !change.itemName) continue
       const items = Array.isArray(source.items) ? source.items : (source.items = [])
@@ -111,4 +129,12 @@ export function applyChanges(snapshot: Snapshot, changes: Change[]): { snapshot:
     if (writePath(source, change.path, change.newValue)) editedPaths.add(change.path)
   }
   return { snapshot: { ...snapshot, source }, editedPaths }
+}
+
+/** What the sheet shows for a homebrew item waiting for the GM: its summary and the player's text. */
+function homebrewDescription(v: unknown): string {
+  const form = parseForm(v)
+  if (!form) return ''
+  const summary = formSummary(form).map((line) => line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'))
+  return `<p><em>${summary.join(' · ')}</em></p>${descriptionHtml(form.description)}`
 }

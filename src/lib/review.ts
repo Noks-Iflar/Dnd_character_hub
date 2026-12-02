@@ -9,7 +9,7 @@ export type Decision = 'undecided' | 'accepted' | 'rejected'
  */
 export type ReviewLine<T extends Change = Change> = {
   key: string
-  kind: 'set' | 'add_item'
+  kind: 'set' | 'add_item' | 'add_homebrew'
   path: string
   /** oldest first */
   rows: T[]
@@ -33,7 +33,7 @@ export function reviewLines<T extends Change>(changes: T[], scope: (c: T) => str
   const ordered = [...changes].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   const byKey = new Map<string, T[]>()
   for (const c of ordered) {
-    const key = `${scope(c)}|${c.kind === 'add_item' ? `add:${c.id}` : c.path}`
+    const key = `${scope(c)}|${c.kind === 'add_item' || c.kind === 'add_homebrew' ? `add:${c.id}` : c.path}`
     const rows = byKey.get(key)
     if (rows) rows.push(c)
     else byKey.set(key, [c])
@@ -43,7 +43,7 @@ export function reviewLines<T extends Change>(changes: T[], scope: (c: T) => str
     const last = rows[rows.length - 1] as T
     return {
       key,
-      kind: first.kind === 'add_item' ? 'add_item' : 'set',
+      kind: first.kind === 'add_item' || first.kind === 'add_homebrew' ? first.kind : 'set',
       path: first.path,
       rows,
       oldValue: first.oldValue,
