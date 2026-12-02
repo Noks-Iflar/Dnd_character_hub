@@ -844,3 +844,33 @@ describe('level-up', () => {
     expect((await runAs(ldb, P1, `update public.changes set level_up = '{"v": 1}' returning id`)).ok).toBe(false)
   })
 })
+
+describe('class catalog', () => {
+  let cdb: PGlite
+  const row = (uuid: string, kind = 'feature') =>
+    `insert into public.class_catalog (uuid, kind, name, data) values ('${uuid}', '${kind}', 'Второе дыхание', '{"description": "<p>…</p>"}')`
+
+  beforeAll(async () => {
+    cdb = await createDb()
+    await cdb.exec(`
+      insert into auth.users values ('${GM}', 'gm@example.com'), ('${P1}', 'anya@example.com');
+      update public.profiles set role = 'gm' where id = '${GM}';
+    `)
+  })
+
+  it('the GM loads and replaces entries; players only read; anonymous see nothing', async () => {
+    expect((await runAs(cdb, GM, row('f1'))).ok).toBe(true)
+    expect((await runAs(cdb, P1, row('f2'))).ok).toBe(false)
+    expect(await runAs(cdb, P1, 'select name from public.class_catalog')).toEqual({ ok: true, rows: [{ name: 'Второе дыхание' }] })
+    expect(await runAs(cdb, P1, `update public.class_catalog set name = 'x' returning uuid`)).toEqual({ ok: true, rows: [] })
+    expect(await runAs(cdb, P1, 'delete from public.class_catalog returning uuid')).toEqual({ ok: true, rows: [] })
+    expect(await runAs(cdb, null, 'select uuid from public.class_catalog')).toEqual({ ok: true, rows: [] })
+    const upsert = await runAs(cdb, GM, `${row('f1')} on conflict (uuid) do update set name = 'Второе дыхание+' returning name`)
+    expect(upsert).toEqual({ ok: true, rows: [{ name: 'Второе дыхание+' }] })
+  })
+
+  it('unknown kinds and non-object data are rejected', async () => {
+    expect((await runAs(cdb, GM, row('x1', 'monster'))).ok).toBe(false)
+    expect((await runAs(cdb, GM, `insert into public.class_catalog (uuid, kind, name, data) values ('x2', 'class', 'Воин', '[]')`)).ok).toBe(false)
+  })
+})
