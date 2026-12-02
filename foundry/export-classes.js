@@ -108,13 +108,39 @@
       }
     }
 
-    ui.notifications.info(`Умения классов: ${wanted.size}…`);
+    // Load features pack by pack in batches (one fromUuid per feature took too long)
     const features = [];
     const missing = [];
+    const byPack = new Map();
     for (const uuid of wanted) {
-      const doc = await fromUuid(uuid);
-      if (doc) features.push(featureEntry(doc));
-      else missing.push(uuid);
+      const m = /^Compendium\.([^.]+\.[^.]+)\.(?:Item\.)?([A-Za-z0-9]{16})$/.exec(uuid);
+      const pack = m ? game.packs.get(m[1]) : null;
+      if (!pack) {
+        missing.push(uuid);
+        continue;
+      }
+      if (!byPack.has(pack)) byPack.set(pack, []);
+      byPack.get(pack).push(m[2]);
+    }
+    let done = 0;
+    for (const [pack, ids] of byPack) {
+      ui.notifications.info(`Умения: «${pack.metadata.label}» (${ids.length}), готово ${done} из ${wanted.size}…`);
+      for (let i = 0; i < ids.length; i += 200) {
+        const part = ids.slice(i, i + 200);
+        let docs = [];
+        try {
+          docs = await pack.getDocuments({ _id__in: part });
+        } catch (e) {
+          console.warn('Dnd Hub | batch load failed', pack.collection, e);
+        }
+        const found = new Set();
+        for (const doc of docs) {
+          features.push(featureEntry(doc));
+          found.add(doc.id);
+        }
+        for (const id of part) if (!found.has(id)) missing.push(`Compendium.${pack.collection}.Item.${id}`);
+        done += part.length;
+      }
     }
 
     const identifiers = [...new Set(classes.map((c) => c.identifier).filter(Boolean))];
@@ -132,14 +158,20 @@
       spellLists: spells.lists,
       debug: spells.debug,
     };
+    const json = JSON.stringify(data);
     const filename = `dndhub-classes-${new Date().toISOString().slice(0, 10)}.json`;
-    const save = foundry.utils?.saveDataToFile ?? globalThis.saveDataToFile;
-    save(JSON.stringify(data), 'application/json', filename);
-    ui.notifications.info(
-      `Готово: классов и подклассов ${classes.length}, умений ${features.length}, списков заклинаний ${Object.keys(spells.lists).length}` +
-        `${missing.length ? `, не найдено ссылок: ${missing.length}` : ''}. Файл ${filename}`,
-      { permanent: true },
-    );
+    const megabytes = (json.length / 1024 / 1024).toFixed(1);
+    console.log('Dnd Hub | classes export ready', { classes: classes.length, features: features.length, missing: missing.length, megabytes });
+    const save = () => (foundry.utils?.saveDataToFile ?? globalThis.saveDataToFile)(json, 'application/json', filename);
+    // The browser may block a download that does not follow a click: save from the dialog button
+    await foundry.applications.api.DialogV2.prompt({
+      window: { title: 'Dnd Hub: выгрузка классов готова' },
+      content:
+        `<p>Классов и подклассов: ${classes.length}, умений: ${features.length}, списков заклинаний: ${Object.keys(spells.lists).length}` +
+        `${missing.length ? `, не найдено ссылок: ${missing.length}` : ''}.</p><p>Файл ${filename}, ${megabytes} МБ.</p>`,
+      ok: { label: 'Скачать файл', callback: () => save() },
+      rejectClose: false,
+    });
   } catch (e) {
     console.error('Dnd Hub | classes export failed', e);
     ui.notifications.error(`Dnd Hub: выгрузка не получилась — ${e?.message ?? e}`, { permanent: true });
