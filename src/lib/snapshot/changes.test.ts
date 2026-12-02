@@ -150,4 +150,11 @@ describe.skipIf(!existsSync(PARTY))('edits on the real fighter snapshot', () => 
     expect(after.ac).toEqual({ value: 21, from: 'estimate' }) // Foundry will recalculate
     expect(before.ac.from).toBe('foundry')
   })
+  it('a level-up waiting for the GM does not change the sheet', () => {
+    const { snapshot: after, editedPaths } = applyChanges(snapshot, [
+      { id: 'l1', kind: 'level_up', path: 'level-up', oldValue: null, newValue: 10, createdAt: '2026-11-16T10:00:00Z', appliedAt: null, levelUp: { v: 1 } },
+    ])
+    expect(after.source).toEqual(snapshot.source)
+    expect(editedPaths.has('level-up')).toBe(true)
+  })
 })

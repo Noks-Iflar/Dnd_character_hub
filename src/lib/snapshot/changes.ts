@@ -11,12 +11,15 @@ export type Review = 'accepted' | 'rejected' | null
  * One journal entry. kind "set": "field at `path` became `newValue`".
  * kind "add_item": add `newValue` pieces of the library item `itemUuid` (path is "add-item").
  * kind "add_homebrew": a player-made item described by `homebrew` (path is "add-homebrew"); `itemUuid` is its library base.
+ * kind "level_up": the player's level-up choices in `levelUp` (path is "level-up", `newValue` the new class level).
  */
 export type Change = {
   id: string
-  kind?: 'set' | 'add_item' | 'add_homebrew'
+  kind?: 'set' | 'add_item' | 'add_homebrew' | 'level_up'
   /** the homebrew form (see lib/homebrew.ts), only for kind add_homebrew */
   homebrew?: unknown
+  /** the level-up choices (see lib/levelup.ts), only for kind level_up */
+  levelUp?: unknown
   itemUuid?: string | null
   itemName?: string | null
   itemType?: string | null
@@ -48,6 +51,11 @@ export const itemPath = (itemId: string, field: string): string => `items.${item
 
 export const ADD_ITEM_PATH = 'add-item'
 export const ADD_HOMEBREW_PATH = 'add-homebrew'
+export const LEVEL_UP_PATH = 'level-up'
+
+/** Kinds that are one whole thing each (not a field value): one review line per edit. */
+export const isWholeEdit = (kind: Change['kind']): kind is 'add_item' | 'add_homebrew' | 'level_up' =>
+  kind === 'add_item' || kind === 'add_homebrew' || kind === 'level_up'
 
 /** Id of the placeholder item shown on the sheet until the GM adds the real one in Foundry. */
 export const pendingItemId = (changeId: string): string => `pending-${changeId}`
@@ -99,6 +107,11 @@ export function applyChanges(snapshot: Snapshot, changes: Change[]): { snapshot:
   const ordered = [...changes].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   for (const change of ordered) {
     if (change.review === 'rejected') continue
+    // The sheet stays at its level until Foundry levels the character; the sheet shows the pending choice
+    if (change.kind === 'level_up') {
+      editedPaths.add(LEVEL_UP_PATH)
+      continue
+    }
     if (change.kind === 'add_homebrew') {
       if (!change.itemName) continue
       const items = Array.isArray(source.items) ? source.items : (source.items = [])

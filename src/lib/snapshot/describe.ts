@@ -23,6 +23,7 @@ const ITEM_FIELD: Record<string, string> = {
 export function describePath(path: string, source?: JsonObject | null): string {
   if (path === 'add-item') return 'Добавить предмет'
   if (path === 'add-homebrew') return 'Свой предмет'
+  if (path === 'level-up') return 'Повышение уровня'
   const fixed = FIXED[path]
   if (fixed) return fixed
   let m = /^system\.currency\.(\w+)$/.exec(path)

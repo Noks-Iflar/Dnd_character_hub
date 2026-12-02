@@ -85,5 +85,15 @@ describe('buildChangesFile', () => {
       },
     ])
   })
+  it('an accepted level-up goes into the file as a list of choices', () => {
+    const levelUp = { v: 1, classItemId: 'cls0000000000001', className: 'Воин', classIdentifier: 'fighter', fromLevel: 9, toLevel: 10, hp: { mode: 'roll', roll: 7 }, asi: null, subclass: null, traits: [], spells: [], notes: 'Хочу щит' }
+    const file = buildChangesFile(
+      [character('c1', 'actorA')],
+      [change({ id: 'l1', kind: 'level_up', path: 'level-up', newValue: 10, createdAt: '2026-11-16T10:00:00Z', levelUp })],
+    )
+    expect(file.characters[0]?.changes).toEqual([
+      { kind: 'level_up', classItemId: 'cls0000000000001', className: 'Воин', toLevel: 10, hp: 7, steps: ['Хиты: бросок 7', 'Пожелания: Хочу щит'] },
+    ])
+  })
 })
 
