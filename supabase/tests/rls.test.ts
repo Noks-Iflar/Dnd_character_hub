@@ -736,3 +736,56 @@ describe('notification triggers', () => {
   })
 })
 
+describe('homebrew items', () => {
+  let hdb: PGlite
+  let velian = ''
+  let snap = ''
+  const form = `'{"v": 1, "name": "Щит Рыцаря", "rarity": "veryRare"}'`
+
+  const add = (uid: string, homebrew = form, extra = '', value = `'1'`) =>
+    runAs(
+      hdb,
+      uid,
+      `insert into public.changes (character_id, snapshot_id, kind, path, new_value, item_name, item_type, homebrew${extra ? ', item_uuid' : ''})
+       values ('${velian}', '${snap}', 'add_homebrew', 'add-homebrew', ${value}, 'Щит Рыцаря', 'equipment', ${homebrew}${extra ? `, '${extra}'` : ''}) returning id`,
+    )
+
+  beforeAll(async () => {
+    hdb = await createDb()
+    await hdb.exec(`
+      insert into auth.users values ('${GM}', 'gm@example.com'), ('${P1}', 'anya@example.com'), ('${P2}', 'dima@example.com');
+      update public.profiles set role = 'gm' where id = '${GM}';
+    `)
+    const c = await runAs(hdb, GM, `insert into public.characters (owner_id, name, foundry_actor_id) values ('${P1}', 'Velian', 'a1') returning id`)
+    if (!c.ok) throw new Error(c.error)
+    velian = String(c.rows[0]?.id)
+    const s = await runAs(hdb, GM, `insert into public.snapshots (character_id, data) values ('${velian}', '{}') returning id`)
+    if (!s.ok) throw new Error(s.error)
+    snap = String(s.rows[0]?.id)
+    await runAs(hdb, GM, `insert into public.library (uuid, source, pack, pack_label, category, type, name) values ('Compendium.x.Item.shield', 'ag', 'p', 'P', 'items', 'equipment', 'Щит')`)
+  })
+
+  it('the owner proposes a homebrew item, on a library base or from scratch', async () => {
+    expect((await add(P1)).ok).toBe(true)
+    expect((await add(P1, form, 'Compendium.x.Item.shield')).ok).toBe(true)
+  })
+
+  it('only for own character, with a form, one piece, and not too big', async () => {
+    expect((await add(P2)).ok).toBe(false)
+    expect((await add(P1, 'null')).ok).toBe(false)
+    expect((await add(P1, `'"текст"'`)).ok).toBe(false)
+    expect((await add(P1, form, '', `'2'`)).ok).toBe(false)
+    expect((await add(P1, `jsonb_build_object('v', 1, 'name', repeat('x', 30000))`)).ok).toBe(false)
+    expect((await add(P1, form, 'Compendium.x.Item.nope')).ok).toBe(false)
+  })
+
+  it('a homebrew form cannot ride on another kind of edit; nobody rewrites it later', async () => {
+    const r = await runAs(hdb, P1, `insert into public.changes (character_id, snapshot_id, path, new_value, homebrew) values ('${velian}', '${snap}', 'system.currency.gp', '5', ${form})`)
+    expect(r.ok).toBe(false)
+    expect((await runAs(hdb, GM, `update public.changes set homebrew = '{"v": 1, "name": "x"}'`)).ok).toBe(false)
+    expect(await runAs(hdb, P1, `update public.changes set review = 'accepted' returning id`)).toEqual({ ok: true, rows: [] })
+    const accepted = await runAs(hdb, GM, `update public.changes set review = 'accepted' where kind = 'add_homebrew' returning id`)
+    expect(accepted.ok && accepted.rows.length).toBe(2)
+  })
+})
+
