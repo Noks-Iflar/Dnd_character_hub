@@ -5,6 +5,7 @@
 // Subclass, ScaleValue, Trait. Anything else is listed for the GM to choose in Foundry.
 
 import { arr, get, isObject, num, str, type JsonObject } from './snapshot/read'
+import type { Change } from './snapshot/changes'
 import { ABILITIES, ABILITY_LABEL, SKILL_LABEL, type AbilityKey } from './snapshot/sheet'
 
 export const MAX_LEVEL = 20
@@ -55,6 +56,8 @@ export type LevelUpPlan = {
   scales: ScaleChange[]
   /** how many new spells/cantrips the scales allow (0 when not a caster) */
   newSpells: number
+  /** highest spell circle at the new level (0: not a caster) */
+  maxSpellLevel: number
   /** advancements the app cannot offer: the GM chooses in Foundry */
   manual: string[]
 }
@@ -149,6 +152,7 @@ export function levelUpPlan(source: JsonObject, classItemId: string): LevelUpPla
     traits: [],
     scales: [],
     newSpells: 0,
+    maxSpellLevel: Math.max(spellCircle(cls, toLevel), sub ? spellCircle(sub, toLevel) : 0),
     manual: [],
   }
 
@@ -204,6 +208,19 @@ export function levelUpPlan(source: JsonObject, classItemId: string): LevelUpPla
     }
   }
   return plan
+}
+
+/**
+ * Highest spell circle for a class level by its spellcasting progression (5e tables):
+ * full 1/3/5/…/17, half (2024: from level 1) and third (from level 3), pact up to the 5th.
+ */
+function spellCircle(item: JsonObject, level: number): number {
+  const progression = str(get(item, 'system', 'spellcasting', 'progression')) ?? 'none'
+  if (progression === 'full') return Math.min(9, Math.ceil(level / 2))
+  if (progression === 'half' || progression === 'artificer') return Math.min(5, Math.ceil(level / 4))
+  if (progression === 'third') return level < 3 ? 0 : Math.min(4, Math.ceil(level / 6))
+  if (progression === 'pact') return Math.min(5, Math.ceil(level / 2))
+  return 0
 }
 
 /** Skills a Trait choice offers; null when the pool is not about skills (the GM picks in Foundry). */
@@ -331,3 +348,7 @@ export function levelUpFileEntry(f: LevelUpForm): LevelUpFileEntry {
     steps: levelUpSummary(f).slice(1),
   }
 }
+
+/** An open level-up: not applied in Foundry yet and not rejected (at most one, the database makes sure). */
+export const openLevelUp = (changes: Change[]): Change | undefined =>
+  changes.find((c) => c.kind === 'level_up' && !c.appliedAt && c.review !== 'rejected')

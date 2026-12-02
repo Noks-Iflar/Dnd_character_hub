@@ -15,6 +15,7 @@ import { BrushButton } from '../../components/BrushButton'
 import { ChangeLine } from '../../components/ChangeLine'
 import { countDecisions, reviewLines } from '../../lib/review'
 import { EmptyState } from '../../components/EmptyState'
+import { openLevelUp } from '../../lib/levelup'
 
 type State =
   | { status: 'loading' }
@@ -114,6 +115,7 @@ export function CharacterPage() {
   const own = state.status === 'online' ? state.changes : []
   const open = countDecisions(reviewLines(own.filter((c) => !c.appliedAt)))
   const rejected = reviewLines(own.filter((c) => c.review === 'rejected'))
+  const levelUp = openLevelUp(own)
 
   return (
     <>
@@ -134,6 +136,17 @@ export function CharacterPage() {
           <BrushButton icon="letters-bundle" className="history-btn" to={`/character/${id}/history`}>
             История версий
           </BrushButton>
+          {levelUp ? (
+            <BrushButton variant="link" to={`/character/${id}/level-up`}>
+              Повышение до {String(levelUp.newValue)} уровня: {levelUp.review === 'accepted' ? 'мастер принял' : 'ждёт мастера'}
+            </BrushButton>
+          ) : (
+            !inGame && (
+              <BrushButton variant="link" to={`/character/${id}/level-up`}>
+                Повысить уровень
+              </BrushButton>
+            )
+          )}
           {inGame ? (
             <span className="chip chip-blood">Идёт игра: правки закрыты до следующего снимка</span>
           ) : (

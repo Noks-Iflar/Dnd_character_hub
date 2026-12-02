@@ -7,6 +7,7 @@ import { VersionPage } from './features/character/VersionPage'
 import { GmPage } from './features/gm-dashboard/GmPage'
 import { SettingsPage } from './features/settings/SettingsPage'
 import { HomebrewPage } from './features/homebrew/HomebrewPage'
+import { LevelUpPage } from './features/levelup/LevelUpPage'
 import { LibraryPage } from './features/library/LibraryPage'
 import { MapPage } from './features/map/MapPage'
 import { useNextSessionLabel } from './features/planner/use-next-session'
@@ -178,6 +179,7 @@ function App() {
           <Route path="/diary/session/:id" element={<SessionView />} />
           <Route path="/character/:id" element={<CharacterPage />} />
           <Route path="/character/:id/history" element={<HistoryPage />} />
+          <Route path="/character/:id/level-up" element={<LevelUpPage />} />
           <Route path="/character/:id/v/:snapshotId" element={<VersionPage />} />
           <Route path="*" element={<HomeRoute />} />
         </Route>

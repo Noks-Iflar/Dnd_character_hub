@@ -19,55 +19,13 @@ import {
   type Recovery,
   type ScratchKind,
 } from '../../lib/homebrew'
-import { listLibrary, type LibraryRow } from '../../lib/library'
+import type { LibraryRow } from '../../lib/library'
+import { LibraryPicker } from '../library/LibraryPicker'
 import { useViewer } from '../lore/useViewer'
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const NEW_ATTACK: HomebrewAttack = { name: '', melee: true, range: 5, dice: 1, die: 6, bonus: 0, addMod: true, damageType: 'bludgeoning' }
 const num = (v: string): number | null => (v.trim() === '' ? null : Number(v))
-
-// The catalogue is large: load it once per visit
-let libraryCache: LibraryRow[] | null = null
-
-/** Picks a library item to start from: weapons, armor, shields, wondrous items. */
-function BasePicker({ onPick }: { onPick: (row: LibraryRow) => void }) {
-  const [rows, setRows] = useState<LibraryRow[] | null>(libraryCache)
-  const [query, setQuery] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  useEffect(() => {
-    if (libraryCache) return
-    listLibrary().then(
-      (list) => {
-        libraryCache = list.filter((r) => r.category === 'items')
-        setRows(libraryCache)
-      },
-      (e: unknown) => setError(errorText(e)),
-    )
-  }, [])
-  const q = query.trim().toLowerCase()
-  const found = q.length < 2 || !rows ? [] : rows.filter((r) => `${r.name} ${r.nameEn ?? ''}`.toLowerCase().includes(q)).slice(0, 12)
-  return (
-    <div className="form">
-      <label className="field">
-        Найти основу в библиотеке (щит, меч, плащ…)
-        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Например: щит" />
-      </label>
-      {error && <p className="error">{error}</p>}
-      {!rows && !error && <span className="muted small">Загружаю библиотеку…</span>}
-      {found.length > 0 && (
-        <div className="card list">
-          {found.map((r) => (
-            <button key={r.uuid} type="button" className="list-row pick-row" onClick={() => onPick(r)}>
-              <span className="grow">{r.name}</span>
-              <span className="muted small">{r.source === 'ag' ? 'AG 2024' : 'Laaru 2014'}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {q.length >= 2 && rows && found.length === 0 && <span className="muted small">Ничего не нашлось.</span>}
-    </div>
-  )
-}
 
 /** A player describes their own item; it goes to the GM as an edit to accept or reject. */
 export function HomebrewPage() {
@@ -172,7 +130,7 @@ export function HomebrewPage() {
             </BrushButton>
           </div>
         ) : (
-          <BasePicker onPick={pickBase} />
+          <LibraryPicker label="Найти основу в библиотеке (щит, меч, плащ…)" placeholder="Например: щит" filter={(r) => r.category === 'items'} onPick={pickBase} />
         )
       ) : (
         <div className="filter-grid">

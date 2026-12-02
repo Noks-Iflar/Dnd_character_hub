@@ -28,6 +28,7 @@ describe.skipIf(!has)('level-up plan from real snapshots', () => {
       ]),
     )
     expect(plan.newSpells).toBe(0)
+    expect(plan.maxSpellLevel).toBe(0)
   })
 
   it('bard 8 → 9: expertise in two proficient skills, more prepared spells', () => {
@@ -42,6 +43,7 @@ describe.skipIf(!has)('level-up plan from real snapshots', () => {
     expect(t.options).not.toContain('skills:inv') // already an expert
     expect(plan.scales.some((s) => s.spells)).toBe(true)
     expect(plan.newSpells).toBeGreaterThan(0)
+    expect(plan.maxSpellLevel).toBe(5)
   })
 
   it('a form is checked and summarised', () => {
