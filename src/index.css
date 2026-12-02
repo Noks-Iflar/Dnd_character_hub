@@ -2138,3 +2138,20 @@ button.settings-row:focus-visible {
     border-radius: var(--r1);
   }
 }
+
+/* Homebrew item form */
+.pick-row {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+}
+.base-picked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.homebrew-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

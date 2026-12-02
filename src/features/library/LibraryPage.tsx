@@ -172,6 +172,9 @@ export function LibraryPage() {
 
       <div className="two-col library-layout">
       <aside className="two-col-side">
+      <BrushButton to="/homebrew/new" icon="sealed-letter">
+        Создать свой предмет
+      </BrushButton>
       {isGm && (
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <FileButton icon="sealed-letter" accept=".json,application/json" onChange={onFile}>

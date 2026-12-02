@@ -70,7 +70,7 @@ describe('homebrew items', () => {
       'Основа: Щит рыцаря',
       'очень редкий, требует настройки',
       '+2 к КД',
-      'Forceful Bash: 1d8 + 2 + мод. дробящий, рукопашная, 5 фт',
+      'Forceful Bash: 1d8 + 2 + мод., урон дробящий, рукопашная, 5 фт',
     ])
     expect(damageFormula({ dice: 2, die: 6, bonus: -1, addMod: false })).toBe('2d6 - 1')
   })

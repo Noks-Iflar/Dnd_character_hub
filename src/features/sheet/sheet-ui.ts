@@ -3,7 +3,11 @@ import type { Sheet, SheetAttack, SheetResource } from '../../lib/snapshot/sheet
 import { ruLabel } from './labels'
 
 /** Present when the sheet may be edited: records one edit in the journal. */
-export type SheetEdit = { set: (path: string, oldValue: ChangeValue | null, newValue: ChangeValue) => void }
+export type SheetEdit = {
+  set: (path: string, oldValue: ChangeValue | null, newValue: ChangeValue) => void
+  /** the character being edited (for links like «Свой предмет») */
+  characterId?: string
+}
 
 export type RollMode = 'normal' | 'adv' | 'dis'
 

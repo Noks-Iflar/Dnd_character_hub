@@ -109,7 +109,7 @@ export function CharacterPage() {
   )
 
   const inGame = state.status === 'online' && state.character?.status === 'in_game'
-  const edit: SheetEdit | undefined = state.status === 'online' && !inGame ? { set: record } : undefined
+  const edit: SheetEdit | undefined = state.status === 'online' && !inGame ? { set: record, characterId: id } : undefined
   // The GM's decisions, line by line (one line per field or added item)
   const own = state.status === 'online' ? state.changes : []
   const open = countDecisions(reviewLines(own.filter((c) => !c.appliedAt)))

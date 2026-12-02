@@ -112,7 +112,7 @@ export function formSummary(f: HomebrewForm): string[] {
   out.push([f.rarity ? RARITY_RU[f.rarity] : null, f.attunement ? 'требует настройки' : null].filter(Boolean).join(', ') || 'без редкости')
   if (f.acBonus) out.push(`+${f.acBonus} к КД`)
   if (f.charges) out.push(`Зарядов: ${f.charges}, восстанавливаются ${RECOVERY_RU[f.recovery]}`)
-  if (f.attack) out.push(`${f.attack.name}: ${damageFormula(f.attack).replace('@mod', 'мод.')} ${DAMAGE_RU[f.attack.damageType]}, ${f.attack.melee ? 'рукопашная' : 'дальнобойная'}, ${f.attack.range} фт`)
+  if (f.attack) out.push(`${f.attack.name}: ${damageFormula(f.attack).replace('@mod', 'мод.')}, урон ${DAMAGE_RU[f.attack.damageType]}, ${f.attack.melee ? 'рукопашная' : 'дальнобойная'}, ${f.attack.range} фт`)
   return out
 }
 
