@@ -1,11 +1,11 @@
 // Dnd Hub: "Снимок персонажа" (character snapshot)
-// Foundry VTT 14.370, dnd5e 6.1.0. Run as a GM script macro.
+// Foundry VTT 14.370, dnd5e 6.1.2. Run as a GM script macro.
 // Downloads a JSON snapshot of one character or of the whole party.
 // Format: see CLAUDE.md, "Формат снимка".
 
 (async () => {
   const SCHEMA_VERSION = 1;
-  const EXPECTED = { foundry: '14.370', system: '6.1.0' };
+  const EXPECTED = { foundry: '14.370', system: '6.1.2' };
   const PORTRAIT_SIZE = 256;
   const DEFAULT_IMG = /icons\/svg\/(actors\/character|mystery-man)\.svg$/;
 

@@ -1,5 +1,5 @@
 // Dnd Hub: "Список компендиумов" (compendium survey). Read only: changes nothing.
-// Foundry VTT 14.370, dnd5e 6.1.0. Run as a GM script macro.
+// Foundry VTT 14.370, dnd5e 6.1.2. Run as a GM script macro.
 // Downloads dndhub-packs-<date>.json: every compendium with item types, counts and sample names,
 // so we can choose which ones go into the app library and check the Russian translation.
 

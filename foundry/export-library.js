@@ -1,5 +1,5 @@
 // Dnd Hub: "Выгрузка библиотеки" (library export). Read only: changes nothing in the world.
-// Foundry VTT 14.370, dnd5e 6.1.0, Babele + ru-ru. Run as a GM script macro.
+// Foundry VTT 14.370, dnd5e 6.1.2, Babele + ru-ru. Run as a GM script macro.
 // Downloads dndhub-library-<date>.json with catalogue entries from the chosen compendiums
 // (names and descriptions as the translation module shows them). Duplicates are removed by the app.
 

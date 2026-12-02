@@ -1,4 +1,4 @@
-// Dnd Hub: "Применить правки" (apply player edits). Foundry VTT 14.370, dnd5e 6.1.0. GM script macro.
+// Dnd Hub: "Применить правки" (apply player edits). Foundry VTT 14.370, dnd5e 6.1.2. GM script macro.
 // Reads dndhub-changes-<date>.json downloaded from the GM screen, shows a preview per character
 // and, after confirmation, writes the values to the actors and adds library items from compendiums.
 // Level-ups are only listed: the GM levels the character in Foundry's own advancement dialog.

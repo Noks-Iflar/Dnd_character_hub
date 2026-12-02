@@ -1,5 +1,5 @@
 // Dnd Hub: "Выгрузка классов" (classes export). Read only: changes nothing in the world.
-// Foundry VTT 14.370, dnd5e 6.1.0, Babele + ru-ru. Run as a GM script macro.
+// Foundry VTT 14.370, dnd5e 6.1.2, Babele + ru-ru. Run as a GM script macro.
 // Downloads dndhub-classes-<date>.json: every class and subclass from the Item compendiums with
 // its advancement, the features those advancements grant or offer (names and descriptions as the
 // translation module shows them), and the class spell lists. The app uses it for level-ups.
