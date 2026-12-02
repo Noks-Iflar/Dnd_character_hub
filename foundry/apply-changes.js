@@ -74,6 +74,11 @@
       const actor = game.actors.get(ch.actorId);
       const rows = [];
       for (const c of ch.changes ?? []) {
+        if (c.kind === 'add_homebrew') {
+          const ok = typeof c.name === 'string' && c.data && typeof c.data === 'object';
+          rows.push(ok ? { kind: 'homebrew', name: c.name, base: c.base ?? null, data: c.data, addProperties: Array.isArray(c.addProperties) ? c.addProperties : [] } : { error: 'свой предмет: повреждённые данные' });
+          continue;
+        }
         if (c.kind === 'add_item') {
           const quantity = Math.trunc(Number(c.quantity));
           rows.push(quantity >= 1 ? { kind: 'add', uuid: c.uuid, name: c.name, quantity, type: c.type ?? null } : { error: `${c.name}: неверное количество` });
@@ -104,6 +109,8 @@
           .map((r) =>
             r.error
               ? `<tr><td colspan="4" style="color:#b3261e">Пропуск: ${esc(r.error)}</td></tr>`
+              : r.kind === 'homebrew'
+                ? `<tr><td>Свой предмет</td><td colspan="3"><b>${esc(r.name)}</b>${r.base ? ' — на основе предмета из компендиума' : ''}</td></tr>`
               : r.kind === 'add'
                 ? `<tr><td>${esc(ADD_LABEL[r.type] ?? 'Добавить предмет')}</td><td colspan="3"><b>${esc(r.name)}</b>${COUNTABLE.has(r.type ?? 'loot') ? ` ×${r.quantity}` : ''}</td></tr>`
                 : `<tr${r.conflict ? ' style="background:rgba(179,38,30,0.15)"' : ''}><td>${esc(r.label)}</td><td>${esc(show(r.was))}</td><td>${esc(show(r.current))}</td><td><b>${esc(show(r.value))}</b></td></tr>`,
@@ -147,6 +154,28 @@
       }
       if (Object.keys(actorUpdate).length) await p.actor.update(actorUpdate);
       if (itemUpdates.size) await p.actor.updateEmbeddedDocuments('Item', [...itemUpdates.values()]);
+
+      // Homebrew: the player's changes over the compendium base (or a brand-new item)
+      for (const r of p.rows.filter((x) => x.kind === 'homebrew')) {
+        try {
+          let itemData = {};
+          if (r.base) {
+            const source = await fromUuid(r.base);
+            if (!source) throw new Error('основы нет в компендиуме');
+            itemData = source.toObject();
+            delete itemData._id;
+            foundry.utils.setProperty(itemData, '_stats.compendiumSource', r.base);
+          }
+          const baseProperties = Array.from(itemData.system?.properties ?? []);
+          const merged = foundry.utils.mergeObject(itemData, foundry.utils.deepClone(r.data), { inplace: false });
+          const properties = new Set([...(merged.system?.properties ?? []), ...baseProperties, ...r.addProperties]);
+          foundry.utils.setProperty(merged, 'system.properties', [...properties]);
+          await p.actor.createEmbeddedDocuments('Item', [merged]);
+          applied++;
+        } catch (e) {
+          problems.push(`${p.name}: ${r.name} — ${e?.message ?? e}`);
+        }
+      }
 
       for (const r of p.rows.filter((x) => x.kind === 'add')) {
         try {
