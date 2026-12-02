@@ -1,0 +1,147 @@
+// Dnd Hub: "Выгрузка классов" (classes export). Read only: changes nothing in the world.
+// Foundry VTT 14.370, dnd5e 6.1.0, Babele + ru-ru. Run as a GM script macro.
+// Downloads dndhub-classes-<date>.json: every class and subclass from the Item compendiums with
+// its advancement, the features those advancements grant or offer (names and descriptions as the
+// translation module shows them), and the class spell lists. The app uses it for level-ups.
+
+(async () => {
+  const safe = (fn) => {
+    try {
+      const v = fn();
+      return v === undefined ? null : v;
+    } catch {
+      return null;
+    }
+  };
+  const list = (v) => (v instanceof Set ? [...v] : Array.isArray(v) ? v : []);
+  // advancement may come as a Collection (values on for...of) or a plain object
+  const advancementsOf = (doc) => {
+    const raw = doc.toObject().system?.advancement ?? {};
+    return Array.isArray(raw) ? raw : Object.values(raw);
+  };
+
+  /** Compendium uuids an advancement grants (ItemGrant) or lets choose from (ItemChoice pool). */
+  function referenced(adv) {
+    const cfg = adv.configuration ?? {};
+    const out = [];
+    for (const it of list(cfg.items)) if (it?.uuid) out.push(it.uuid);
+    for (const it of list(cfg.pool)) if (typeof it === 'string') out.push(it);
+    else if (it?.uuid) out.push(it.uuid);
+    return out;
+  }
+
+  function classEntry(doc, pack) {
+    return {
+      uuid: doc.uuid,
+      pack: pack.collection,
+      packageName: pack.metadata.packageName,
+      type: doc.type,
+      name: doc.name,
+      originalName: safe(() => doc.flags.babele.originalName),
+      identifier: safe(() => doc.system.identifier),
+      classIdentifier: safe(() => doc.system.classIdentifier),
+      hitDie: safe(() => doc.system.hd.denomination),
+      spellcasting: safe(() => ({ progression: doc.system.spellcasting.progression, ability: doc.system.spellcasting.ability })),
+      advancement: advancementsOf(doc),
+      description: safe(() => doc.system.description.value) || '',
+    };
+  }
+
+  function featureEntry(doc) {
+    return {
+      uuid: doc.uuid,
+      type: doc.type,
+      subtype: safe(() => doc.system.type.value),
+      name: doc.name,
+      originalName: safe(() => doc.flags.babele.originalName),
+      identifier: safe(() => doc.system.identifier),
+      level: safe(() => (doc.type === 'spell' ? doc.system.level : null)),
+      requirements: safe(() => doc.system.requirements) || null,
+      description: safe(() => doc.system.description.value) || '',
+    };
+  }
+
+  /** Spell lists from the dnd5e registry. The API is read defensively and described in `debug`. */
+  async function spellLists(identifiers) {
+    const registry = safe(() => dnd5e.registry.spellLists);
+    const debug = { registry: !!registry, keys: registry ? [...Object.getOwnPropertyNames(registry), ...Object.getOwnPropertyNames(Object.getPrototypeOf(registry))] : [] };
+    const out = {};
+    if (!registry?.forType) return { lists: out, debug };
+    for (const id of identifiers) {
+      for (const type of ['class', 'subclass']) {
+        const sl = safe(() => registry.forType(type, id));
+        if (!sl) continue;
+        const uuids = list(safe(() => sl.uuids)).map(String);
+        const identifiersInList = list(safe(() => sl.identifiers)).map(String);
+        out[`${type}:${id}`] = { uuids, identifiers: identifiersInList };
+      }
+    }
+    return { lists: out, debug };
+  }
+
+  try {
+    if (!game.user.isGM) {
+      ui.notifications.warn('Макрос запускает только мастер.');
+      return;
+    }
+    const classes = [];
+    const wanted = new Set();
+    for (const pack of game.packs) {
+      if (pack.documentName !== 'Item') continue;
+      const index = await pack.getIndex({ fields: ['type'] });
+      const ids = [...index.values()].filter((e) => e.type === 'class' || e.type === 'subclass').map((e) => e._id);
+      if (!ids.length) continue;
+      ui.notifications.info(`Классы: «${pack.metadata.label}» (${ids.length})…`);
+      for (const id of ids) {
+        const doc = await pack.getDocument(id);
+        if (!doc) continue;
+        const entry = classEntry(doc, pack);
+        classes.push(entry);
+        for (const adv of entry.advancement) for (const uuid of referenced(adv)) wanted.add(uuid);
+      }
+    }
+
+    // The party's own class items can point at packs that are not indexed the same way
+    for (const actor of game.actors.filter((a) => a.type === 'character' && a.hasPlayerOwner)) {
+      for (const item of actor.items.filter((i) => i.type === 'class' || i.type === 'subclass')) {
+        for (const adv of advancementsOf(item)) for (const uuid of referenced(adv)) wanted.add(uuid);
+      }
+    }
+
+    ui.notifications.info(`Умения классов: ${wanted.size}…`);
+    const features = [];
+    const missing = [];
+    for (const uuid of wanted) {
+      const doc = await fromUuid(uuid);
+      if (doc) features.push(featureEntry(doc));
+      else missing.push(uuid);
+    }
+
+    const identifiers = [...new Set(classes.map((c) => c.identifier).filter(Boolean))];
+    const spells = await spellLists(identifiers);
+
+    const data = {
+      kind: 'dndhub-classes',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      foundryVersion: game.version,
+      systemVersion: game.system.version,
+      classes,
+      features,
+      missing,
+      spellLists: spells.lists,
+      debug: spells.debug,
+    };
+    const filename = `dndhub-classes-${new Date().toISOString().slice(0, 10)}.json`;
+    const save = foundry.utils?.saveDataToFile ?? globalThis.saveDataToFile;
+    save(JSON.stringify(data), 'application/json', filename);
+    ui.notifications.info(
+      `Готово: классов и подклассов ${classes.length}, умений ${features.length}, списков заклинаний ${Object.keys(spells.lists).length}` +
+        `${missing.length ? `, не найдено ссылок: ${missing.length}` : ''}. Файл ${filename}`,
+      { permanent: true },
+    );
+  } catch (e) {
+    console.error('Dnd Hub | classes export failed', e);
+    ui.notifications.error(`Dnd Hub: выгрузка не получилась — ${e?.message ?? e}`, { permanent: true });
+  }
+})();
