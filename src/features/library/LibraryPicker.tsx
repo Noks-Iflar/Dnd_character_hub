@@ -1,21 +1,6 @@
 import { useEffect, useState } from 'react'
-import { listLibrary, type LibraryRow } from '../../lib/library'
-
-// The catalogue is large: load it once per visit
-let cache: LibraryRow[] | null = null
-let loading: Promise<LibraryRow[]> | null = null
-
-function loadLibrary(): Promise<LibraryRow[]> {
-  if (cache) return Promise.resolve(cache)
-  loading ??= listLibrary().then(
-    (rows) => (cache = rows),
-    (e: unknown) => {
-      loading = null
-      throw e
-    },
-  )
-  return loading
-}
+import type { LibraryRow } from '../../lib/library'
+import { cachedLibrary, loadLibrary } from './library-cache'
 
 type Props = {
   label: string
@@ -31,11 +16,11 @@ type Props = {
 
 /** Search in the library and pick one entry. */
 export function LibraryPicker({ label, placeholder, filter, onPick, detail, browse = 0 }: Props) {
-  const [rows, setRows] = useState<LibraryRow[] | null>(cache)
+  const [rows, setRows] = useState<LibraryRow[] | null>(cachedLibrary)
   const [query, setQuery] = useState('')
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
-    if (cache) return
+    if (cachedLibrary()) return
     let cancelled = false
     loadLibrary().then(
       (list) => !cancelled && setRows(list),

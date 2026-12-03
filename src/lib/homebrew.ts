@@ -1,5 +1,7 @@
 // Homebrew items made by players: the form they fill in, and the Foundry item data built from it.
 // Field names follow dnd5e 6.1 as seen in fixtures/ (party snapshots, fixtures/items/shield-of-the-knight.json).
+import { ABILITY_LABEL, type AbilityKey } from './snapshot/sheet'
+import { buildEffect, EFFECTS, effectLine, effectProblems, type HomebrewEffect } from './homebrew-effects'
 
 export type Rarity = '' | 'common' | 'uncommon' | 'rare' | 'veryRare' | 'legendary' | 'artifact'
 export type Recovery = 'dawn' | 'lr' | 'sr'
@@ -23,6 +25,27 @@ export type HomebrewAttack = {
   damageType: DamageType
 }
 
+/** A spell cast from the item (a library spell), like the Hat of Disguise. */
+export type HomebrewSpell = { uuid: string; name: string; level: number; /** charges per cast; 0 = free */ cost: number }
+
+/** Healing, like a Potion of Healing. */
+export type HomebrewHeal = { name: string; dice: number; die: 4 | 6 | 8 | 10 | 12; bonus: number; cost: number }
+
+/** Damage with a saving throw, like Alchemist's Fire. */
+export type HomebrewSave = {
+  name: string
+  ability: AbilityKey
+  dc: number
+  dice: number
+  die: 4 | 6 | 8 | 10 | 12
+  damageType: DamageType
+  /** half damage on a successful save (otherwise none) */
+  half: boolean
+  /** feet; 0 = self (an aura or a breath) */
+  range: number
+  cost: number
+}
+
 /** What the player fills in. Stored in changes.homebrew as is (version 1). */
 export type HomebrewForm = {
   v: 1
@@ -44,7 +67,17 @@ export type HomebrewForm = {
   charges: number | null
   recovery: Recovery
   attack: HomebrewAttack | null
+  /** extra attack and damage for weapons (system.magicalBonus) */
+  weaponBonus: number | null
+  /** passive properties, see homebrew-effects.ts */
+  effects: HomebrewEffect[]
+  spells: HomebrewSpell[]
+  heal: HomebrewHeal | null
+  save: HomebrewSave | null
 }
+
+export const NEW_HEAL: HomebrewHeal = { name: 'Выпить', dice: 2, die: 4, bonus: 2, cost: 1 }
+export const NEW_SAVE: HomebrewSave = { name: '', ability: 'dex', dc: 13, dice: 2, die: 6, damageType: 'fire', half: true, range: 30, cost: 1 }
 
 export const RARITY_RU: Record<Exclude<Rarity, ''>, string> = {
   common: 'обычный',
@@ -82,11 +115,28 @@ export const emptyForm = (): HomebrewForm => ({
   charges: null,
   recovery: 'dawn',
   attack: null,
+  weaponBonus: null,
+  effects: [],
+  spells: [],
+  heal: null,
+  save: null,
 })
 
 /** Armor and shields can carry an AC bonus. */
 export const takesAcBonus = (f: Pick<HomebrewForm, 'baseType' | 'baseSubtype'>): boolean =>
   f.baseType === 'equipment' && ['light', 'medium', 'heavy', 'shield'].includes(f.baseSubtype ?? '')
+
+export const takesWeaponBonus = (f: Pick<HomebrewForm, 'baseType'>): boolean => f.baseType === 'weapon'
+
+/** A potion or another consumable: used up when its last use is spent. */
+export const isConsumable = (f: Pick<HomebrewForm, 'baseUuid' | 'baseType' | 'scratchKind'>): boolean =>
+  f.baseUuid ? f.baseType === 'consumable' : f.scratchKind !== 'trinket'
+
+/** Whether actions can spend uses of the item: it has charges, or it is a one-use consumable. */
+export const hasUses = (f: Pick<HomebrewForm, 'charges' | 'baseUuid' | 'baseType' | 'scratchKind'>): boolean => f.charges !== null || isConsumable(f)
+
+const badDice = (n: number) => !Number.isInteger(n) || n < 1 || n > 10
+const badCost = (n: number) => !Number.isInteger(n) || n < 0 || n > 20
 
 /** What is wrong with the form, in Russian; empty when it can be sent. */
 export function formProblems(f: HomebrewForm): string[] {
@@ -102,6 +152,25 @@ export function formProblems(f: HomebrewForm): string[] {
     if (!Number.isInteger(f.attack.bonus) || Math.abs(f.attack.bonus) > 10) out.push('Бонус урона — от −10 до +10.')
     if (!Number.isInteger(f.attack.range) || f.attack.range < 5 || f.attack.range > 600) out.push('Дальность атаки — от 5 до 600 фт.')
   }
+  if (f.weaponBonus !== null && (!Number.isInteger(f.weaponBonus) || f.weaponBonus < 1 || f.weaponBonus > 3)) out.push('Бонус оружия — от +1 до +3.')
+  out.push(...effectProblems(f.effects))
+  if (f.spells.length > 8) out.push('Заклинаний больше 8.')
+  for (const s of f.spells) {
+    if (!Number.isInteger(s.level) || s.level < 0 || s.level > 9) out.push(`${s.name}: круг от 0 до 9.`)
+    if (badCost(s.cost)) out.push(`${s.name}: зарядов за применение — от 0 до 20.`)
+  }
+  if (f.heal) {
+    if (badDice(f.heal.dice)) out.push('Лечение: костей от 1 до 10.')
+    if (!Number.isInteger(f.heal.bonus) || f.heal.bonus < 0 || f.heal.bonus > 50) out.push('Лечение: прибавка от 0 до 50.')
+    if (badCost(f.heal.cost)) out.push('Лечение: зарядов от 0 до 20.')
+  }
+  if (f.save) {
+    if (!f.save.name.trim()) out.push('У урона со спасброском нужно название.')
+    if (badDice(f.save.dice)) out.push('Урон со спасброском: костей от 1 до 10.')
+    if (!Number.isInteger(f.save.dc) || f.save.dc < 8 || f.save.dc > 25) out.push('СЛ спасброска — от 8 до 25.')
+    if (!Number.isInteger(f.save.range) || f.save.range < 0 || f.save.range > 600) out.push('Дальность — от 0 до 600 фт.')
+    if (badCost(f.save.cost)) out.push('Урон со спасброском: зарядов от 0 до 20.')
+  }
   return out
 }
 
@@ -111,8 +180,19 @@ export function formSummary(f: HomebrewForm): string[] {
   out.push(f.baseName ? `Основа: ${f.baseName}` : SCRATCH_RU[f.scratchKind])
   out.push([f.rarity ? RARITY_RU[f.rarity] : null, f.attunement ? 'требует настройки' : null].filter(Boolean).join(', ') || 'без редкости')
   if (f.acBonus) out.push(`+${f.acBonus} к КД`)
+  if (f.weaponBonus) out.push(`+${f.weaponBonus} к атаке и урону`)
+  out.push(...f.effects.map(effectLine))
   if (f.charges) out.push(`Зарядов: ${f.charges}, восстанавливаются ${RECOVERY_RU[f.recovery]}`)
   if (f.attack) out.push(`${f.attack.name}: ${damageFormula(f.attack).replace('@mod', 'мод.')}, урон ${DAMAGE_RU[f.attack.damageType]}, ${f.attack.melee ? 'рукопашная' : 'дальнобойная'}, ${f.attack.range} фт`)
+  const costText = (cost: number) => (cost && hasUses(f) ? `, ${cost === 1 ? '1 заряд' : `зарядов: ${cost}`}` : '')
+  for (const s of f.spells) out.push(`Заклинание «${s.name}»${s.level ? ` (${s.level} круг)` : ''}${costText(s.cost)}`)
+  if (f.heal) out.push(`${f.heal.name.trim() || 'Лечение'}: ${f.heal.dice}d${f.heal.die}${f.heal.bonus ? ` + ${f.heal.bonus}` : ''} хитов${costText(f.heal.cost)}`)
+  if (f.save) {
+    const s = f.save
+    out.push(
+      `${s.name}: спасбросок ${ABILITY_LABEL[s.ability]} СЛ ${s.dc}, ${s.dice}d${s.die} урон ${DAMAGE_RU[s.damageType]}, ${s.half ? 'половина при успехе' : 'ничего при успехе'}, ${s.range ? `${s.range} фт` : 'на себя'}${costText(s.cost)}`,
+    )
+  }
   return out
 }
 
@@ -188,29 +268,101 @@ export function attackActivity(a: HomebrewAttack, id: string): Json {
   }
 }
 
+const NO_TARGET = { template: { contiguous: false, units: 'ft', type: '', stationary: false }, affects: { choice: false, count: '', type: '', special: '' }, override: false, prompt: true }
+
+/** Fields every activity has, as in the real Potion of Healing / Alchemist's Fire / Hat of Disguise. */
+function activityBase(type: string, id: string, name: string, cost: number, activation: string): Json {
+  return {
+    _id: id,
+    type,
+    name,
+    sort: 0,
+    activation: { type: activation, value: null, override: false, condition: '' },
+    consumption: { scaling: { allowed: false }, spellSlot: true, targets: cost > 0 ? [{ type: 'itemUses', value: String(cost), target: '', scaling: {} }] : [] },
+    description: { chatFlavor: '' },
+    duration: { units: 'inst', concentration: false, override: false, expiry: null },
+    effects: [],
+    target: NO_TARGET,
+    uses: { recovery: [], max: '', spent: 0 },
+  }
+}
+
+const damagePart = (dice: number, die: number, bonus: string, types: string[]): Json => ({
+  custom: { enabled: false, formula: '' },
+  number: dice,
+  denomination: die,
+  bonus,
+  modifiers: [],
+  types,
+  scaling: { number: 1 },
+})
+
+/** Casting a library spell from the item; the spell shows in the spellbook (spellbook: true). */
+export function castActivity(s: HomebrewSpell, id: string, cost: number): Json {
+  return {
+    ...activityBase('cast', id, '', cost, 'action'),
+    range: { override: false, units: 'self' },
+    spell: { challenge: { override: false }, level: s.level, properties: ['vocal', 'somatic', 'material'], spellbook: true, uuid: s.uuid, ability: '' },
+  }
+}
+
+export function healActivity(h: HomebrewHeal, id: string, cost: number, activation: string): Json {
+  return {
+    ...activityBase('heal', id, h.name.trim(), cost, activation),
+    range: { override: false, units: 'touch', special: '' },
+    target: { ...NO_TARGET, affects: { choice: false, count: '1', type: 'creature', special: '' } },
+    healing: { ...damagePart(h.dice, h.die, h.bonus ? String(h.bonus) : '', ['healing']), custom: { enabled: false } },
+  }
+}
+
+export function saveActivity(v: HomebrewSave, id: string, cost: number): Json {
+  return {
+    ...activityBase('save', id, v.name.trim(), cost, 'action'),
+    range: v.range ? { override: true, units: 'ft', special: '', value: String(v.range) } : { override: true, units: 'self', special: '' },
+    damage: { parts: [damagePart(v.dice, v.die, '', [v.damageType])], onSave: v.half ? 'half' : 'none', critical: { allow: false } },
+    save: { ability: [v.ability], dc: { calculation: '', formula: String(v.dc) }, visible: true },
+  }
+}
+
 /**
  * What the Foundry macro gets. With a base, `data` holds only what changes (merged over the
  * compendium item); without one, `data` is a whole new item. `addProperties` is joined with
- * the base's own properties instead of replacing them.
+ * the base's own properties instead of replacing them; `data.effects` is added to the base's effects.
  */
 export type HomebrewFileItem = { base: string | null; data: Json; addProperties: string[] }
 
 export function buildFoundryItem(f: HomebrewForm, newId: () => string = () => randomId()): HomebrewFileItem {
   const system: Json = {}
   const magic = f.rarity !== ''
+  const name = f.name.trim()
+  const uses = hasUses(f)
+  const cost = (n: number) => (uses ? n : 0)
   system.rarities = f.rarity ? [f.rarity] : []
   system.attunement = f.attunement ? 'required' : ''
   if (f.description.trim()) system.description = { value: descriptionHtml(f.description) }
   if (f.charges) system.uses = { max: String(f.charges), spent: 0, recovery: [{ period: f.recovery, type: 'recoverAll' }] }
+  else if (uses && !f.baseUuid) system.uses = { max: '1', spent: 0, recovery: [], autoDestroy: true }
   if (f.acBonus && takesAcBonus(f)) system.armor = { magicalBonus: String(f.acBonus) }
-  if (f.attack) {
+  if (f.weaponBonus && takesWeaponBonus(f)) system.magicalBonus = f.weaponBonus
+
+  const activities: Json = {}
+  const put = (make: (id: string) => Json) => {
     const id = newId()
-    system.activities = { [id]: attackActivity(f.attack, id) }
+    activities[id] = make(id)
   }
+  if (f.attack) put((id) => attackActivity(f.attack!, id))
+  for (const s of f.spells) put((id) => castActivity(s, id, cost(s.cost)))
+  if (f.heal) put((id) => healActivity(f.heal!, id, cost(f.heal!.cost), f.scratchKind === 'potion' && !f.baseUuid ? 'bonus' : 'action'))
+  if (f.save) put((id) => saveActivity(f.save!, id, cost(f.save!.cost)))
+  if (Object.keys(activities).length) system.activities = activities
+
   const flags = { dndhub: { homebrew: true } }
+  const effects = f.effects.length ? [buildEffect(name, f.effects, magic, newId)] : []
 
   if (f.baseUuid) {
-    return { base: f.baseUuid, data: { name: f.name.trim(), system, flags }, addProperties: magic ? ['mgc'] : [] }
+    const data: Json = { name, system, flags }
+    if (effects.length) data.effects = effects
+    return { base: f.baseUuid, data, addProperties: magic ? ['mgc'] : [] }
   }
 
   // A new item: the fields a fresh dnd5e item needs, the rest Foundry fills in
@@ -222,7 +374,7 @@ export function buildFoundryItem(f: HomebrewForm, newId: () => string = () => ra
   system.properties = magic ? ['mgc'] : []
   if (!system.description) system.description = { value: '' }
   if (!system.activities) system.activities = {}
-  return { base: null, data: { name: f.name.trim(), type, img: 'icons/svg/item-bag.svg', system, flags }, addProperties: [] }
+  return { base: null, data: { name, type, img: 'icons/svg/item-bag.svg', system, flags, effects }, addProperties: [] }
 }
 
 /** Reads a stored form back; null when it is not one. */
@@ -230,5 +382,12 @@ export function parseForm(v: unknown): HomebrewForm | null {
   if (typeof v !== 'object' || v === null) return null
   const o = v as Partial<HomebrewForm>
   if (o.v !== 1 || typeof o.name !== 'string') return null
-  return { ...emptyForm(), ...o } as HomebrewForm
+  const list = <T,>(v: unknown, ok: (x: Record<string, unknown>) => boolean): T[] =>
+    Array.isArray(v) ? (v.filter((x) => typeof x === 'object' && x !== null && ok(x as Record<string, unknown>)) as T[]) : []
+  return {
+    ...emptyForm(),
+    ...o,
+    effects: list<HomebrewEffect>(o.effects, (x) => typeof x.kind === 'string' && x.kind in EFFECTS),
+    spells: list<HomebrewSpell>(o.spells, (x) => typeof x.uuid === 'string' && typeof x.name === 'string'),
+  } as HomebrewForm
 }

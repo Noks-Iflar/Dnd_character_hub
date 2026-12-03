@@ -2155,3 +2155,75 @@ button.settings-row:focus-visible {
   flex-direction: column;
   gap: 6px;
 }
+.effect-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+.effect-row > .brush-btn {
+  align-self: flex-start;
+}
+.effect-row:nth-child(even) {
+  border-radius: var(--r2);
+}
+
+/* Spell list window on the level-up screen */
+.spell-browser {
+  width: 100%;
+  max-width: 680px;
+  height: 100%;
+  max-height: 100%;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: var(--texture);
+  background-color: var(--bg);
+  color: var(--text);
+}
+@media (min-width: 700px) {
+  .spell-browser {
+    height: calc(100% - 48px);
+    max-height: calc(100% - 48px);
+    margin: 24px auto;
+    border: 1px solid var(--line);
+    border-radius: var(--r2);
+  }
+}
+.spell-browser::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+.spell-browser-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
+}
+.spell-browser-head {
+  position: sticky;
+  top: -12px;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: -12px -16px 0;
+  padding: 12px 16px 8px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line-soft);
+}
+.spell-browse-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding-right: 6px;
+}
+.spell-browse-row > .brush-btn {
+  flex: none;
+  margin-top: 2px;
+}
+.spell-browser-foot {
+  position: sticky;
+  bottom: 0;
+  padding-top: 8px;
+  background: linear-gradient(var(--fade0), var(--bg) 40%);
+}

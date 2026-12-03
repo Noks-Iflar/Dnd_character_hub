@@ -95,6 +95,8 @@ export type LevelUpPlan = {
    * (0 when the class picks spells through ItemChoice, see `choices`)
    */
   newSpells: number
+  /** lowest circle for `newSpells`: 1 for the wizard's spellbook (no cantrips) */
+  newSpellsMinLevel: number
   /** highest spell circle at the new level (0: not a caster) */
   maxSpellLevel: number
   /** spell lists of the class and subclass (spellListKey) */
@@ -290,6 +292,7 @@ export function levelUpPlan(source: JsonObject, classItemId: string): LevelUpPla
     choices: [],
     scales: [],
     newSpells: 0,
+    newSpellsMinLevel: 0,
     maxSpellLevel: Math.max(spellCircle(cls, toLevel), sub ? spellCircle(sub, toLevel) : 0),
     spellLists: [spellListKey('class', identifier), ...(sub && str(get(sub, 'system', 'identifier')) ? [spellListKey('subclass', String(get(sub, 'system', 'identifier')))] : [])],
     manual: [],
@@ -365,6 +368,11 @@ export function levelUpPlan(source: JsonObject, classItemId: string): LevelUpPla
   }
   // Classes that pick spells through ItemChoice get them in `choices`; the scale only counts them
   if (picksSpells) plan.newSpells = 0
+  // The wizard writes two wizard spells into the spellbook every level (PHB); the class data does not say so
+  if (identifier === 'wizard' && plan.maxSpellLevel > 0) {
+    plan.newSpells = 2
+    plan.newSpellsMinLevel = 1
+  }
   return plan
 }
 

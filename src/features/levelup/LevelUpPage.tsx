@@ -20,6 +20,7 @@ import {
 import type { Change } from '../../lib/snapshot/changes'
 import { ABILITIES, ABILITY_LABEL } from '../../lib/snapshot/sheet'
 import { LibraryPicker } from '../library/LibraryPicker'
+import { SpellBrowser } from './SpellBrowser'
 import { grantedNames, itemNames, knownSpellNames, missingGrants, optionChoices, spellFits, traitChoices } from '../../lib/levelup-catalog'
 import { ChoiceSection, GrantsList, ManualChoices, SubclassChoice, TraitSection } from './LevelUpChoices'
 
@@ -321,7 +322,9 @@ function LevelUpForm({ plan, form, set, lookup, known, owned }: FormProps) {
         <>
           <h2 className="section-title">Заклинания</h2>
           <span className="muted small">
-            Можно взять новых: {plan.newSpells} (заговоры и заклинания до {plan.maxSpellLevel} круга).
+            {plan.newSpellsMinLevel > 0
+              ? `В книгу заклинаний можно записать: ${plan.newSpells} (круги 1–${plan.maxSpellLevel}, из списка волшебника).`
+              : `Можно взять новых: ${plan.newSpells} (заговоры и заклинания до ${plan.maxSpellLevel} круга).`}
           </span>
           {form.spells.length > 0 && (
             <ul className="plain-list">
@@ -335,15 +338,11 @@ function LevelUpForm({ plan, form, set, lookup, known, owned }: FormProps) {
               ))}
             </ul>
           )}
-          {form.spells.length < plan.newSpells && (
-            <LibraryPicker
-              label="Найти заклинание"
-              placeholder="Например: огненный шар"
-              filter={(r) => !form.spells.some((s) => s.uuid === r.uuid) && spellFits(r, { lists: plan.spellLists, minLevel: 0, maxLevel: plan.maxSpellLevel, schools: [] }, lookup, known)}
-              detail={(r) => (r.level ? `${r.level} круг` : 'заговор')}
-              onPick={(r) => set({ spells: [...form.spells, { uuid: r.uuid, name: r.name }] })}
-            />
-          )}
+          <SpellBrowser
+            left={plan.newSpells - form.spells.length}
+            fits={(r) => !form.spells.some((s) => s.uuid === r.uuid) && spellFits(r, { lists: plan.spellLists, minLevel: plan.newSpellsMinLevel, maxLevel: plan.maxSpellLevel, schools: [] }, lookup, known)}
+            onPick={(r) => set({ spells: [...form.spells, { uuid: r.uuid, name: r.name }] })}
+          />
         </>
       )}
 
