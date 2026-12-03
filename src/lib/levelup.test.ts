@@ -135,7 +135,10 @@ describe.skipIf(!hasLv)('level-up v2 on real level-ups', () => {
     expect(plan.hpPerLevel).toBe(2)
     expect(hpGain(plan, { mode: 'avg' })).toBe(10) // 62 - 52 in the real export
     expect(plan.grants).toEqual(['Compendium.ag-dnd2024.phb-classes.Item.phbftrImprovedCo'])
-    expect(plan.manual).toEqual([expect.objectContaining({ title: 'Оружейное мастерство', detail: 'выбери 1 (вид оружия)' })])
+    expect(plan.manual).toEqual([])
+    const mastery = plan.traits.find((t) => t.mode === 'mastery')!
+    expect(mastery).toMatchObject({ title: 'Оружейное мастерство', count: 1, listKey: 'trait-list:weapon', pool: ['weapon:sim:*', 'weapon:mar:*'] })
+    expect(mastery.held).toEqual(expect.arrayContaining(['longsword', 'flail', 'javelin', 'dart']))
     const style = plan.choices.find((c) => c.title === 'Боевой стиль')!
     expect([style.count, style.replacement, style.kind, style.current.length]).toEqual([0, true, 'pool', 1])
     expect(style.pool.length).toBeGreaterThan(5)
@@ -188,5 +191,21 @@ describe.skipIf(!hasLv)('summary shows the total hit points', () => {
   it('Merik with Tough: average gives +10', () => {
     const plan = lvPlan('merik-1')
     expect(levelUpSummary(emptyLevelUp(plan), plan)[1]).toBe('Хиты: среднее, всего +10 (с ТЕЛ и чертами)')
+  })
+})
+
+describe.skipIf(!hasLv)('choices by item type', () => {
+  it('Daiden warlock 14 → 15: one eldritch invocation from the catalog list, replacement allowed', () => {
+    const src = lv('daiden-3')
+    const cls = classItems(src)[0]!
+    ;(cls.system as JsonObject).levels = 14
+    const plan = levelUpPlan(src, String(cls._id))!
+    const inv = plan.choices.find((c) => c.title === 'Потусторонние инвокации')!
+    expect(inv).toMatchObject({ count: 1, replacement: true, kind: 'pool', pool: [], listKey: 'option-list:class:eldritchInvocation', maxLevel: 15 })
+    expect(inv.current.length).toBeGreaterThan(5)
+    expect(plan.manual).toEqual([])
+    // without a catalog list nothing is required: the GM picks in Foundry
+    expect(levelUpProblems(plan, emptyLevelUp(plan)).some((p) => p.startsWith('Потусторонние'))).toBe(false)
+    expect(levelUpProblems(plan, emptyLevelUp(plan), new Map([[inv.advId, 20]]))).toContain('Потусторонние инвокации: выбери 1.')
   })
 })

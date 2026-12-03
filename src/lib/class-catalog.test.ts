@@ -33,3 +33,25 @@ describe('class catalog', () => {
     expect(vestige?.name).toBe('Покровительство Отголоска')
   })
 })
+
+describe('lists from the new export', () => {
+  it('keeps option lists, trait lists, prerequisites and twins', () => {
+    const file = {
+      kind: 'dndhub-classes',
+      classes: [{ uuid: 'Compendium.a.classes.Item.warlock000000000', type: 'class', name: 'Колдун', identifier: 'warlock' }],
+      features: [
+        { uuid: 'Compendium.a.classes.Item.inv0000000000000', type: 'feat', subtype: 'class', featureType: 'eldritchInvocation', name: 'Разряд агонии', prerequisites: { level: 2, repeatable: true } },
+        { uuid: 'Compendium.gone.pack.Item.phbfstArchery000', type: 'feat', name: 'Стрельба', foundAt: 'Compendium.a.feats.Item.phbfstArchery000', foundIn: 'Черты' },
+      ],
+      optionLists: { 'class:eldritchInvocation': ['Compendium.a.classes.inv0000000000000'] },
+      traitLists: { weapon: [{ key: 'weapon:mar:whip', label: 'Кнут', leaf: true }, { key: 'bad' }] },
+    }
+    const r = parseClassesExport(JSON.stringify(file))
+    if (!r.ok) throw new Error(r.error)
+    const lookup = lookupFrom(r.rows, 'warlock')
+    expect([...(lookup.spellLists.get('option-list:class:eldritchInvocation') ?? [])]).toEqual(['Compendium.a.classes.Item.inv0000000000000'])
+    expect(lookup.traitLists.get('trait-list:weapon')).toEqual([{ key: 'weapon:mar:whip', label: 'Кнут', leaf: true }])
+    expect(lookup.byUuid.get('Compendium.a.classes.Item.inv0000000000000')?.data).toMatchObject({ featureType: 'eldritchInvocation', prerequisites: { level: 2, repeatable: true } })
+    expect(lookup.byUuid.get('Compendium.gone.pack.Item.phbfstArchery000')?.data).toMatchObject({ foundIn: 'Черты' })
+  })
+})

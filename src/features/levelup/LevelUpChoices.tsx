@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import { BrushButton } from '../../components/BrushButton'
 import { normUuid, type CatalogLookup } from '../../lib/class-catalog'
-import { catalogName, missingInWorld, plainName, spellFits } from '../../lib/levelup-catalog'
-import type { ChoiceOption, LevelUpForm, LevelUpPlan } from '../../lib/levelup'
+import { catalogName, missingInWorld, optionChoices, plainName, prerequisiteLevel, spellFits, traitChoices } from '../../lib/levelup-catalog'
+import { traitLabel, type ChoiceOption, type LevelUpForm, type LevelUpPlan, type TraitOption } from '../../lib/levelup'
 import type { LibraryRow } from '../../lib/library'
 import { Description } from '../sheet/bits'
 import { LibraryPicker } from '../library/LibraryPicker'
@@ -32,13 +32,14 @@ function MissingNote({ foundIn }: { foundIn: string | null }) {
   )
 }
 
-function FeatureRow({ uuid, lookup, children }: { uuid: string; lookup: CatalogLookup; children?: ReactNode }) {
+function FeatureRow({ uuid, lookup, note, children }: { uuid: string; lookup: CatalogLookup; note?: string; children?: ReactNode }) {
   const row = lookup.byUuid.get(normUuid(uuid))
   const missing = missingInWorld(lookup, uuid)
   return (
     <details className="list-details">
       <summary>
         <span className="grow">{catalogName(lookup, uuid)}</span>
+        {note && <span className="muted small">{note}</span>}
         {missing && <span className="chip chip-blood">вручную</span>}
       </summary>
       {missing && <MissingNote foundIn={missing.foundIn} />}
@@ -83,10 +84,10 @@ export function SubclassChoice({ plan, form, set, lookup }: { plan: LevelUpPlan;
   )
 }
 
-type ChoiceProps = { choice: ChoiceOption; form: LevelUpForm; set: SetForm; lookup: CatalogLookup; known: ReadonlySet<string> }
+type ChoiceProps = { choice: ChoiceOption; form: LevelUpForm; set: SetForm; lookup: CatalogLookup; known: ReadonlySet<string>; owned: ReadonlySet<string> }
 
 /** One ItemChoice: new picks (spells from the class list or a fixed pool) and an optional replacement. */
-export function ChoiceSection({ choice, form, set, lookup, known }: ChoiceProps) {
+export function ChoiceSection({ choice, form, set, lookup, known, owned }: ChoiceProps) {
   const entry = form.choices.find((c) => c.advId === choice.advId) ?? { advId: choice.advId, title: choice.title, chosen: [], replace: null }
   const update = (patch: Partial<typeof entry>) =>
     set({
@@ -104,6 +105,10 @@ export function ChoiceSection({ choice, form, set, lookup, known }: ChoiceProps)
         : `${choice.spells.minLevel === 0 ? 'заговоры и круги' : 'круги'} ${Math.max(1, choice.spells.minLevel)}–${choice.spells.maxLevel}`
     : ''
   const listKnown = choice.spells ? choice.spells.lists.some((k) => lookup.spellLists.has(k)) : false
+  const offered = choice.listKey ? optionChoices(choice, lookup, owned) : null
+  const need = offered ? Math.min(choice.count, choice.pool.length + offered.length) : choice.count
+  const pool = [...new Set([...choice.pool, ...(offered ?? []).map((r) => r.uuid)])]
+  const picker = (onPick: (p: Picked) => void) => <Picker choice={choice} pool={pool} lookup={lookup} fits={fits} taken={taken} onPick={onPick} />
 
   return (
     <section className="form">
@@ -118,11 +123,14 @@ export function ChoiceSection({ choice, form, set, lookup, known }: ChoiceProps)
           </details>
         </div>
       )}
-      {choice.count > 0 && (
+      {need > 0 && (
         <span className="muted small">
-          Выбери {choice.count}
-          {circles ? ` (${circles}${listKnown ? ', из списка класса' : ''})` : ''}.
+          Выбери {need}
+          {circles ? ` (${circles}${choice.spells?.schools.length ? `, школы: ${choice.spells.schools.map((x) => SCHOOL_RU[x] ?? x).join(', ')}` : ''}${listKnown ? ', из списка класса' : ''})` : ''}.
         </span>
+      )}
+      {offered && offered.length === 0 && choice.pool.length === 0 && (
+        <span className="muted small">Списка пока нет: мастер ещё не загрузил новую выгрузку классов. Выберешь вместе с мастером.</span>
       )}
 
       {entry.chosen.length > 0 && (
@@ -137,11 +145,9 @@ export function ChoiceSection({ choice, form, set, lookup, known }: ChoiceProps)
           ))}
         </ul>
       )}
-      {entry.chosen.length < choice.count && (
-        <Picker choice={choice} lookup={lookup} fits={fits} taken={taken} onPick={(p) => update({ chosen: [...entry.chosen, p] })} />
-      )}
+      {entry.chosen.length < need && picker((p) => update({ chosen: [...entry.chosen, p] }))}
 
-      {choice.replacement && choice.current.length > 0 && (
+      {choice.replacement && choice.current.length > 0 && (choice.kind === 'spell' || pool.length > 0) && (
         <>
           <label className="field">
             Заменить одно из прежних (по желанию)
@@ -174,7 +180,7 @@ export function ChoiceSection({ choice, form, set, lookup, known }: ChoiceProps)
                 </BrushButton>
               </div>
             ) : (
-              <Picker choice={choice} lookup={lookup} fits={fits} taken={taken} onPick={(p) => entry.replace && update({ replace: { ...entry.replace, with: p } })} />
+              picker((p) => entry.replace && update({ replace: { ...entry.replace, with: p } }))
             ))}
         </>
       )}
@@ -182,7 +188,11 @@ export function ChoiceSection({ choice, form, set, lookup, known }: ChoiceProps)
   )
 }
 
-function Picker({ choice, lookup, fits, taken, onPick }: { choice: ChoiceOption; lookup: CatalogLookup; fits: (r: LibraryRow) => boolean; taken: ReadonlySet<string>; onPick: (p: Picked) => void }) {
+const SCHOOL_RU: Record<string, string> = { abj: 'ограждение', con: 'вызов', div: 'прорицание', enc: 'очарование', evo: 'воплощение', ill: 'иллюзия', nec: 'некромантия', trs: 'преобразование' }
+
+type PickerProps = { choice: ChoiceOption; pool: string[]; lookup: CatalogLookup; fits: (r: LibraryRow) => boolean; taken: ReadonlySet<string>; onPick: (p: Picked) => void }
+
+function Picker({ choice, pool, lookup, fits, taken, onPick }: PickerProps) {
   if (choice.kind === 'spell')
     return (
       <LibraryPicker
@@ -195,11 +205,18 @@ function Picker({ choice, lookup, fits, taken, onPick }: { choice: ChoiceOption;
       />
     )
   const current = new Set(choice.current.map((c) => plainName(c.name)))
-  const options = choice.pool.filter((u) => !taken.has(u) && !current.has(plainName(catalogName(lookup, u))))
+  // the same feature can come from the pool and from the type list (or from two packs): one per name
+  const seen = new Set<string>()
+  const options = pool.filter((u) => {
+    const name = plainName(catalogName(lookup, u))
+    if (taken.has(u) || current.has(name) || seen.has(name)) return false
+    seen.add(name)
+    return true
+  })
   return (
     <div className="card list">
       {options.map((u) => (
-        <FeatureRow key={u} uuid={u} lookup={lookup}>
+        <FeatureRow key={u} uuid={u} lookup={lookup} note={prerequisiteLevel(lookup.byUuid.get(normUuid(u))) ? `с ${prerequisiteLevel(lookup.byUuid.get(normUuid(u)))} ур.` : ''}>
           <div style={{ padding: '0 14px 10px' }}>
             <BrushButton variant="secondary" onClick={() => onPick({ uuid: u, name: catalogName(lookup, u) })}>
               Выбрать
@@ -208,6 +225,46 @@ function Picker({ choice, lookup, fits, taken, onPick }: { choice: ChoiceOption;
         </FeatureRow>
       ))}
     </div>
+  )
+}
+
+/** Skills, expertise, weapon mastery, tools, languages: checkboxes. */
+export function TraitSection({ trait, form, set, lookup }: { trait: TraitOption; form: LevelUpForm; set: SetForm; lookup: CatalogLookup }) {
+  const entry = form.traits.find((x) => x.advId === trait.advId) ?? { advId: trait.advId, title: trait.title, chosen: [] }
+  const options = trait.listKey ? traitChoices(trait, lookup).map((e) => ({ key: e.key, label: e.label })) : trait.options.map((k) => ({ key: k, label: traitLabel(k) }))
+  const need = Math.min(trait.count, options.length)
+  const toggle = (key: string, label: string, on: boolean) => {
+    const next = { ...entry, chosen: on ? [...entry.chosen, key] : entry.chosen.filter((c) => c !== key), labels: { ...entry.labels, [key]: label } }
+    set({ traits: form.traits.some((x) => x.advId === trait.advId) ? form.traits.map((x) => (x.advId === trait.advId ? next : x)) : [...form.traits, next] })
+  }
+  const intro =
+    trait.mode === 'expertise'
+      ? 'Двойной бонус мастерства в навыках, которыми уже владеешь.'
+      : trait.mode === 'mastery'
+        ? 'Свойство мастерства у ещё одного вида оружия.'
+        : trait.listKey
+          ? 'Новое владение.'
+          : 'Новые навыки.'
+  return (
+    <section className="form">
+      <h2 className="section-title">{trait.title}</h2>
+      <span className="muted small">
+        {intro} {need > 0 ? `Выбери ${need}.` : ''}
+      </span>
+      {trait.listKey && options.length === 0 && (
+        <span className="muted small">Списка пока нет: мастер ещё не загрузил новую выгрузку классов. Выберешь вместе с мастером.</span>
+      )}
+      {options.length > 0 && (
+        <div className="card list">
+          {options.map(({ key, label }) => (
+            <label className="check-row" key={key}>
+              <input type="checkbox" checked={entry.chosen.includes(key)} disabled={!entry.chosen.includes(key) && entry.chosen.length >= need} onChange={(e) => toggle(key, label, e.target.checked)} />
+              {label}
+            </label>
+          ))}
+        </div>
+      )}
+    </section>
   )
 }
 

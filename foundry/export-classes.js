@@ -53,13 +53,43 @@
       uuid: doc.uuid,
       type: doc.type,
       subtype: safe(() => doc.system.type.value),
+      featureType: safe(() => doc.system.type.subtype) || null,
+      prerequisites: safe(() => doc.toObject().system.prerequisites) || null,
       name: doc.name,
       originalName: safe(() => doc.flags.babele.originalName),
       identifier: safe(() => doc.system.identifier),
       level: safe(() => (doc.type === 'spell' ? doc.system.level : null)),
+      advancement: safe(() => advancementsOf(doc).filter((a) => a.type === 'ItemChoice')) ?? [],
       requirements: safe(() => doc.system.requirements) || null,
       description: safe(() => doc.system.description.value) || '',
     };
+  }
+
+  /** ItemChoice without a pool picks by item type ("class" + "eldritchInvocation"): "<type>:<subtype>". */
+  function restrictionKey(adv) {
+    const cfg = adv.configuration ?? {};
+    if (adv.type !== 'ItemChoice' || list(cfg.pool).length || cfg.type === 'spell') return null;
+    const r = cfg.restriction ?? {};
+    return r.type ? `${r.type}:${r.subtype ?? ''}` : null;
+  }
+
+  /** Every leaf of a trait's choices with its translated label: "weapon:mar:longsword" → "Длинный меч". */
+  async function traitList(trait) {
+    const out = [];
+    const walk = (choices) => {
+      for (const [key, entry] of Object.entries(choices ?? {})) {
+        if (!entry || typeof entry !== 'object') continue;
+        const children = entry.children && Object.keys(entry.children).length ? entry.children : null;
+        out.push({ key, label: String(entry.label ?? key), leaf: !children });
+        if (children) walk(children);
+      }
+    };
+    try {
+      walk(await dnd5e.documents.Trait.choices(trait, { prefixed: true }));
+    } catch (e) {
+      console.warn('Dnd Hub | trait choices failed', trait, e);
+    }
+    return out;
   }
 
   /** Spell lists from the dnd5e registry. The API is read defensively and described in `debug`. */
@@ -180,6 +210,46 @@
     }
     await loadFeatures(offered, 2);
 
+    // Choices by item type (eldritch invocations, origin feats): every matching item from the packs
+    const restrictions = new Set();
+    const advOf = (adv) => {
+      const key = restrictionKey(adv);
+      if (key) restrictions.add(key);
+    };
+    for (const c of classes) for (const adv of c.advancement) advOf(adv);
+    for (const actor of game.actors.filter((a) => a.type === 'character' && a.hasPlayerOwner)) {
+      for (const item of actor.items) for (const adv of safe(() => advancementsOf(item)) ?? []) advOf(adv);
+    }
+    for (const f of features) for (const adv of f.advancement ?? []) advOf(adv);
+    const optionLists = {};
+    for (const key of restrictions) {
+      const [type, subtype] = key.split(':');
+      const uuids = [];
+      for (const pack of game.packs) {
+        if (pack.documentName !== 'Item') continue;
+        const index = await pack.getIndex({ fields: ['system.type.value', 'system.type.subtype'] });
+        for (const e of index) {
+          if (e.type !== 'feat' || e.system?.type?.value !== type) continue;
+          if (subtype && e.system?.type?.subtype !== subtype) continue;
+          uuids.push(e.uuid ?? `Compendium.${pack.collection}.Item.${e._id}`);
+        }
+      }
+      ui.notifications.info(`Списки выбора: ${key} (${uuids.length})…`);
+      optionLists[key] = uuids;
+      await loadFeatures(uuids, 3);
+    }
+
+    // Weapon mastery, tools, languages: trait choices with labels in the world's language
+    const traitLists = {};
+    for (const trait of ['weapon', 'armor', 'tool', 'languages']) traitLists[trait] = await traitList(trait);
+    // Weapon mastery is only for weapons with a mastery property: read it from each base weapon
+    for (const entry of traitLists.weapon) {
+      if (!entry.leaf) continue;
+      const uuid = safe(() => CONFIG.DND5E.weaponIds[entry.key.split(':').pop()]);
+      const base = uuid ? await fromUuid(uuid).catch(() => null) : null;
+      entry.mastery = base ? safe(() => base.system.mastery) || '' : null;
+    }
+
     const identifiers = [...new Set(classes.map((c) => c.identifier).filter(Boolean))];
     const spells = await spellLists(identifiers);
 
@@ -193,6 +263,8 @@
       features,
       missing,
       spellLists: spells.lists,
+      optionLists,
+      traitLists,
       debug: spells.debug,
     };
     const json = JSON.stringify(data);
@@ -205,6 +277,8 @@
       window: { title: 'Dnd Hub: выгрузка классов готова' },
       content:
         `<p>Классов и подклассов: ${classes.length}, умений: ${features.length}, списков заклинаний: ${Object.keys(spells.lists).length}` +
+        `, списков выбора: ${Object.entries(optionLists).map(([k, v]) => `${k} — ${v.length}`).join(', ') || 'нет'}` +
+        `, оружия со свойством мастерства: ${traitLists.weapon.filter((t) => t.leaf && t.mastery).length} из ${traitLists.weapon.filter((t) => t.leaf).length}` +
         `${missing.length ? `, не найдено ссылок: ${missing.length}` : ''}.</p><p>Файл ${filename}, ${megabytes} МБ.</p>`,
       ok: { label: 'Скачать файл', callback: () => save() },
       rejectClose: false,
