@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { lookupFrom, parseClassesExport } from './class-catalog'
 import { classItems, levelUpPlan } from './levelup'
-import { catalogName, grantedNames, knownSpellNames, missingGrants, spellFits } from './levelup-catalog'
+import { catalogName, grantedNames, itemNames, optionChoices, traitChoices, knownSpellNames, missingGrants, spellFits } from './levelup-catalog'
 import { parseLibraryExport } from './library'
 import type { JsonObject } from './snapshot/read'
 
@@ -71,5 +71,41 @@ describe('features from packs the world lacks', () => {
 
   it('without a catalog nothing is called missing', () => {
     expect(missingGrants(plan, { ...lookup, loaded: false, byUuid: new Map() })).toEqual([])
+  })
+})
+
+describe('option and trait lists', () => {
+  const feat = (id: string, name: string, level: number | null, repeatable = false, pkg = 'ag-fifthpendium') => ({
+    uuid: `Compendium.${pkg}.classes.Item.${id}`, kind: 'feature' as const, source: pkg, identifier: null, classIdentifier: null, name, nameEn: null, itemType: 'feat', itemSubtype: 'class', level: null,
+    data: { prerequisites: { level, repeatable } },
+  })
+  const rows = [
+    feat('a000000000000000', 'Разряд агонии [Agonizing Blast]', 2, true),
+    feat('b000000000000000', 'Единство с тенями', 5),
+    feat('c000000000000000', 'Мастер мириад форм', 15),
+    feat('d000000000000000', 'Посредник демонов', 18),
+    feat('e000000000000000', 'Инвокация: Мистический разум', null, false, 'laaru-dnd5-hw'),
+    feat('f000000000000000', 'Единство с тенями [One with Shadows]', 5, false, 'laaru-dnd5-hw'),
+  ]
+  const list = { uuid: 'option-list:class:eldritchInvocation', kind: 'spell_list' as const, source: null, identifier: null, classIdentifier: null, name: 'x', nameEn: null, itemType: 'list', itemSubtype: null, level: null, data: { uuids: rows.map((r) => r.uuid) } }
+  const weapons = { ...list, uuid: 'trait-list:weapon', data: { entries: [
+    { key: 'weapon:sim', label: 'Простое', leaf: false },
+    { key: 'weapon:sim:club', label: 'Дубинка', leaf: true },
+    { key: 'weapon:mar', label: 'Воинское', leaf: false },
+    { key: 'weapon:mar:longsword', label: 'Длинный меч', leaf: true },
+    { key: 'weapon:mar:whip', label: 'Кнут', leaf: true },
+  ] } }
+  const lookup = lookupFrom([...rows, list, weapons], 'warlock')
+
+  it('invocations: within the level, no duplicates across packs, taken ones hidden unless repeatable', () => {
+    const have = itemNames([{ name: 'Разряд агонии [Agonizing Blast]' }, { name: 'Инвокация: Мистический разум' }])
+    const choice = { listKey: 'option-list:class:eldritchInvocation', maxLevel: 15 } as Parameters<typeof optionChoices>[0]
+    expect(optionChoices(choice, lookup, have).map((r) => r.name)).toEqual(['Разряд агонии [Agonizing Blast]', 'Единство с тенями', 'Мастер мириад форм'])
+  })
+
+  it('weapon mastery: martial and simple weapons the character has not mastered', () => {
+    const t = { listKey: 'trait-list:weapon', pool: ['weapon:sim:*', 'weapon:mar:*'], held: ['longsword'] } as Parameters<typeof traitChoices>[0]
+    expect(traitChoices(t, lookup).map((e) => e.label)).toEqual(['Дубинка', 'Кнут'])
+    expect(traitChoices({ ...t, pool: ['weapon:mar:*'] }, lookup).map((e) => e.key)).toEqual(['weapon:mar:whip'])
   })
 })

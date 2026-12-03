@@ -1,11 +1,14 @@
 // Level-up screen helpers that need the class catalog: names of features, which spells fit a choice.
 
-import { normUuid, type CatalogLookup } from './class-catalog'
-import type { LevelUpPlan, SpellFilter } from './levelup'
+import { normUuid, type CatalogLookup, type CatalogRow, type TraitEntry } from './class-catalog'
+import type { ChoiceOption, LevelUpPlan, SpellFilter, TraitOption } from './levelup'
 import type { LibraryRow } from './library'
-import { isObject } from './snapshot/read'
+import { get, isObject, num } from './snapshot/read'
 
 export const plainName = (name: string) => name.replace(/\s*\[[^\]]*\]\s*$/, '').trim().toLowerCase()
+
+/** Name without a kind prefix ("Инвокация: Мистический разум" → "мистический разум"). */
+const baseName = (name: string) => plainName(name.replace(/^[^:]{2,20}:\s*/, ''))
 
 /** Name of a granted or offered feature: from the catalog, else the end of the uuid. */
 export function catalogName(lookup: CatalogLookup, uuid: string): string {
@@ -47,6 +50,7 @@ export function spellFits(row: LibraryRow, filter: SpellFilter, lookup: CatalogL
   if (row.category !== 'spells') return false
   const level = row.level ?? 0
   if (level < filter.minLevel || level > filter.maxLevel) return false
+  if (filter.schools.length && !filter.schools.includes(row.school ?? '')) return false
   if (known.has(plainName(row.name))) return false
   const lists = filter.lists.map((k) => lookup.spellLists.get(k)).filter((l): l is Set<string> => !!l)
   return lists.length === 0 || lists.some((l) => l.has(normUuid(row.uuid)))
@@ -59,3 +63,43 @@ export function knownSpellNames(items: unknown[]): Set<string> {
   return out
 }
 
+
+/** Does a trait key fit a pool pattern: "weapon:mar:*" takes every martial weapon, others must match exactly. */
+const fitsPattern = (key: string, pattern: string) => (pattern.endsWith(':*') ? key.startsWith(pattern.slice(0, -1)) : key === pattern)
+
+/** Catalog trait choices for a trait advancement (weapons for mastery...), without what the character has. */
+export function traitChoices(t: TraitOption, lookup: CatalogLookup): TraitEntry[] {
+  if (!t.listKey) return []
+  const held = new Set(t.held)
+  return (lookup.traitLists.get(t.listKey) ?? [])
+    .filter((e) => e.leaf && t.pool.some((p) => fitsPattern(e.key, p)) && !held.has(e.key.split(':').pop() ?? ''))
+    .sort((a, b) => a.label.localeCompare(b.label, 'ru'))
+}
+
+/** Level needed for an offered item ("Колдун 5-го уровня"), from dnd5e `system.prerequisites.level`. */
+export const prerequisiteLevel = (row: CatalogRow | undefined): number => num(get(row?.data, 'prerequisites', 'level')) ?? 0
+
+/**
+ * Items an option-list choice offers (eldritch invocations): within the class level, not already
+ * taken unless repeatable, one per name (the same invocation can sit in several packs).
+ */
+export function optionChoices(c: ChoiceOption, lookup: CatalogLookup, have: ReadonlySet<string>): CatalogRow[] {
+  if (!c.listKey) return []
+  const byName = new Map<string, CatalogRow>()
+  for (const uuid of lookup.spellLists.get(c.listKey) ?? []) {
+    const row = lookup.byUuid.get(uuid)
+    if (!row || prerequisiteLevel(row) > c.maxLevel) continue
+    const key = baseName(row.name)
+    const repeatable = get(row.data, 'prerequisites', 'repeatable') === true
+    if (have.has(key) && !repeatable) continue
+    if (!byName.has(key) || (row.source?.startsWith('ag-') && !byName.get(key)?.source?.startsWith('ag-'))) byName.set(key, row)
+  }
+  return [...byName.values()].sort((a, b) => prerequisiteLevel(a) - prerequisiteLevel(b) || a.name.localeCompare(b.name, 'ru'))
+}
+
+/** Names of the character's items without the English part, to hide what is already taken. */
+export function itemNames(items: unknown[]): Set<string> {
+  const out = new Set<string>()
+  for (const i of items) if (isObject(i) && typeof i.name === 'string') out.add(baseName(i.name))
+  return out
+}

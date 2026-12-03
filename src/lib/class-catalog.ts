@@ -33,6 +33,12 @@ export function normUuid(uuid: string): string {
 }
 
 export const spellListKey = (type: 'class' | 'subclass', identifier: string) => `spell-list:${type}:${identifier}`
+/** Items an ItemChoice offers by type, e.g. eldritch invocations: optionListKey('class', 'eldritchInvocation'). */
+export const optionListKey = (type: string, subtype: string) => `option-list:${type}:${subtype}`
+/** Trait choices with labels: traitListKey('weapon') for weapon mastery. */
+export const traitListKey = (trait: string) => `trait-list:${trait}`
+
+export type TraitEntry = { key: string; label: string; leaf: boolean }
 
 export type CatalogParse = { ok: true; rows: CatalogRow[]; counts: Record<CatalogKind, number> } | { ok: false; error: string }
 
@@ -88,7 +94,13 @@ export function parseClassesExport(text: string): CatalogParse {
       itemSubtype: str(f.subtype) || null,
       level: num(f.level),
       // foundAt: the world lacks the pack the class points at, the same id was found in another pack
-      data: { description: str(f.description) ?? '', requirements: str(f.requirements), ...(str(f.foundAt) ? { foundAt: str(f.foundAt), foundIn: str(f.foundIn) } : {}) },
+      data: {
+        description: str(f.description) ?? '',
+        requirements: str(f.requirements),
+        featureType: str(f.featureType),
+        prerequisites: isObject(f.prerequisites) ? f.prerequisites : null,
+        ...(str(f.foundAt) ? { foundAt: str(f.foundAt), foundIn: str(f.foundIn) } : {}),
+      },
     })
   }
   const lists = isObject(raw.spellLists) ? raw.spellLists : {}
@@ -108,6 +120,20 @@ export function parseClassesExport(text: string): CatalogParse {
       level: null,
       data: { uuids: arr(list.uuids).filter((u): u is string => typeof u === 'string').map(normUuid), identifiers: arr(list.identifiers).filter((u) => typeof u === 'string') },
     })
+  }
+  // Lists share the spell_list kind: a named list of uuids (or trait entries)
+  const list = (uuid: string, name: string, data: JsonObject) =>
+    add({ uuid, kind: 'spell_list', source: null, identifier: null, classIdentifier: null, name, nameEn: null, itemType: 'list', itemSubtype: null, level: null, data })
+  for (const [key, uuids] of Object.entries(isObject(raw.optionLists) ? raw.optionLists : {})) {
+    const [type, subtype] = key.split(':')
+    if (type) list(optionListKey(type, subtype ?? ''), key, { uuids: arr(uuids).filter((u): u is string => typeof u === 'string').map(normUuid) })
+  }
+  for (const [trait, entries] of Object.entries(isObject(raw.traitLists) ? raw.traitLists : {})) {
+    const clean = arr(entries)
+      .filter(isObject)
+      .map((e) => ({ key: str(e.key) ?? '', label: str(e.label) ?? '', leaf: e.leaf === true }))
+      .filter((e) => e.key && e.label)
+    if (clean.length) list(traitListKey(trait), trait, { entries: clean })
   }
   if (!counts.class) return { ok: false, error: 'В файле нет классов.' }
   return { ok: true, rows: [...rows.values()], counts }
@@ -185,42 +211,59 @@ export type CatalogLookup = {
   byUuid: Map<string, CatalogRow>
   /** subclasses of the class being levelled */
   subclasses: CatalogRow[]
-  /** uuids of spells on each list, by spellListKey */
+  /** uuids on each list: spells by spellListKey, offered items by optionListKey */
   spellLists: Map<string, Set<string>>
+  /** trait choices by traitListKey */
+  traitLists: Map<string, TraitEntry[]>
   /** false: no catalog uploaded, names are unknown */
   loaded: boolean
 }
 
-export const emptyLookup = (): CatalogLookup => ({ byUuid: new Map(), subclasses: [], spellLists: new Map(), loaded: false })
+export const emptyLookup = (): CatalogLookup => ({ byUuid: new Map(), subclasses: [], spellLists: new Map(), traitLists: new Map(), loaded: false })
 
 /** Builds a lookup from rows (from the database or a file). */
 export function lookupFrom(rows: CatalogRow[], classIdentifier: string): CatalogLookup {
   const byUuid = new Map<string, CatalogRow>()
   const spellLists = new Map<string, Set<string>>()
+  const traitLists = new Map<string, TraitEntry[]>()
   for (const r of rows) {
     byUuid.set(r.uuid, r)
-    if (r.kind === 'spell_list') spellLists.set(r.uuid, new Set(arr(r.data.uuids).filter((u): u is string => typeof u === 'string').map(normUuid)))
+    if (r.kind !== 'spell_list') continue
+    if (Array.isArray(r.data.entries))
+      traitLists.set(
+        r.uuid,
+        r.data.entries.filter(isObject).map((e) => ({ key: String(e.key), label: String(e.label), leaf: e.leaf === true })),
+      )
+    else spellLists.set(r.uuid, new Set(arr(r.data.uuids).filter((u): u is string => typeof u === 'string').map(normUuid)))
   }
   const subclasses = rows.filter((r) => r.kind === 'subclass' && r.classIdentifier === classIdentifier).sort((a, b) => a.name.localeCompare(b.name, 'ru'))
-  return { byUuid, subclasses, spellLists, loaded: rows.length > 0 }
+  return { byUuid, subclasses, spellLists, traitLists, loaded: rows.length > 0 }
 }
 
 const SMALL_COLUMNS = 'uuid, kind, source, identifier, class_identifier, name, name_en, item_type, item_subtype, level'
 
-/** Loads what a level-up of one class needs: the given entries, its subclasses and spell lists. */
-export async function loadCatalogFor(classIdentifier: string, uuids: string[], spellListKeys: string[]): Promise<CatalogLookup> {
+async function fetchRows(uuids: string[]): Promise<CatalogRow[]> {
   const rows: CatalogRow[] = []
-  const wanted = [...new Set(uuids.map(normUuid))]
+  const wanted = [...new Set(uuids)]
   for (let i = 0; i < wanted.length; i += 40) {
     const { data, error } = await client().from('class_catalog').select(`${SMALL_COLUMNS}, data`).in('uuid', wanted.slice(i, i + 40))
     if (error) throw new Error(error.message)
     rows.push(...(data ?? []).map(fromDb).filter((r): r is CatalogRow => r !== null))
   }
-  if (spellListKeys.length) {
-    const { data, error } = await client().from('class_catalog').select(`${SMALL_COLUMNS}, data`).in('uuid', spellListKeys)
-    if (error) throw new Error(error.message)
-    rows.push(...(data ?? []).map(fromDb).filter((r): r is CatalogRow => r !== null))
-  }
+  return rows
+}
+
+/**
+ * Loads what a level-up of one class needs: the given entries, its subclasses, the lists
+ * (spell, option and trait lists by key) and the items on the option lists.
+ */
+export async function loadCatalogFor(classIdentifier: string, uuids: string[], listKeys: string[]): Promise<CatalogLookup> {
+  const rows: CatalogRow[] = []
+  rows.push(...(await fetchRows(uuids.map(normUuid))))
+  const lists = await fetchRows(listKeys)
+  rows.push(...lists)
+  const offered = lists.filter((l) => l.uuid.startsWith('option-list:')).flatMap((l) => arr(l.data.uuids).filter((u): u is string => typeof u === 'string'))
+  if (offered.length) rows.push(...(await fetchRows(offered)))
   if (classIdentifier) {
     const { data, error } = await client().from('class_catalog').select(SMALL_COLUMNS).eq('kind', 'subclass').eq('class_identifier', classIdentifier)
     if (error) throw new Error(error.message)
