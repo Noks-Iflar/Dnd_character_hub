@@ -178,7 +178,10 @@
             foundry.utils.setProperty(itemData, '_stats.compendiumSource', r.base);
           }
           const baseProperties = Array.from(itemData.system?.properties ?? []);
+          // mergeObject replaces arrays: keep the base's own effects and add the homebrew ones
+          const baseEffects = itemData.effects ?? [];
           const merged = foundry.utils.mergeObject(itemData, foundry.utils.deepClone(r.data), { inplace: false });
+          merged.effects = [...baseEffects, ...foundry.utils.deepClone(r.data.effects ?? [])];
           const properties = new Set([...(merged.system?.properties ?? []), ...baseProperties, ...r.addProperties]);
           foundry.utils.setProperty(merged, 'system.properties', [...properties]);
           await p.actor.createEmbeddedDocuments('Item', [merged]);

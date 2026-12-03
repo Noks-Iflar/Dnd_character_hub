@@ -2155,3 +2155,15 @@ button.settings-row:focus-visible {
   flex-direction: column;
   gap: 6px;
 }
+.effect-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+.effect-row > .brush-btn {
+  align-self: flex-start;
+}
+.effect-row:nth-child(even) {
+  border-radius: var(--r2);
+}

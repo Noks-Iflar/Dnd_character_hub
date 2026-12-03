@@ -8,10 +8,14 @@ import {
   emptyForm,
   formProblems,
   formSummary,
+  hasUses,
+  NEW_HEAL,
+  NEW_SAVE,
   RARITY_RU,
   RECOVERY_RU,
   SCRATCH_RU,
   takesAcBonus,
+  takesWeaponBonus,
   type DamageType,
   type HomebrewAttack,
   type HomebrewForm,
@@ -21,6 +25,7 @@ import {
 } from '../../lib/homebrew'
 import type { LibraryRow } from '../../lib/library'
 import { LibraryPicker } from '../library/LibraryPicker'
+import { EffectsEditor, HealEditor, SaveEditor, SpellsEditor } from './HomebrewExtras'
 import { useViewer } from '../lore/useViewer'
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -65,6 +70,7 @@ export function HomebrewPage() {
       name: form.name || row.name.replace(/\s*[[/].*$/, ''),
       rarity: (row.rarity as Rarity | null) ?? form.rarity,
       acBonus: null,
+      weaponBonus: null,
     })
   }
 
@@ -113,7 +119,7 @@ export function HomebrewPage() {
         <button type="button" aria-pressed={fromLibrary} onClick={() => setFromLibrary(true)}>
           Из библиотеки
         </button>
-        <button type="button" aria-pressed={!fromLibrary} onClick={() => (setFromLibrary(false), set({ baseUuid: null, baseName: null, baseType: null, baseSubtype: null, acBonus: null }))}>
+        <button type="button" aria-pressed={!fromLibrary} onClick={() => (setFromLibrary(false), set({ baseUuid: null, baseName: null, baseType: null, baseSubtype: null, acBonus: null, weaponBonus: null }))}>
           С нуля
         </button>
       </div>
@@ -125,7 +131,7 @@ export function HomebrewPage() {
               <br />
               <strong>{form.baseName}</strong>
             </span>
-            <BrushButton variant="link" onClick={() => set({ baseUuid: null, baseName: null, baseType: null, baseSubtype: null, acBonus: null })}>
+            <BrushButton variant="link" onClick={() => set({ baseUuid: null, baseName: null, baseType: null, baseSubtype: null, acBonus: null, weaponBonus: null })}>
               Сменить
             </BrushButton>
           </div>
@@ -181,6 +187,17 @@ export function HomebrewPage() {
             <label className="field">
               Бонус к КД
               <select className="select" value={form.acBonus ?? ''} onChange={(e) => set({ acBonus: num(e.target.value) })}>
+                <option value="">нет</option>
+                <option value="1">+1</option>
+                <option value="2">+2</option>
+                <option value="3">+3</option>
+              </select>
+            </label>
+          )}
+          {takesWeaponBonus(form) && (
+            <label className="field">
+              Бонус к атаке и урону
+              <select className="select" value={form.weaponBonus ?? ''} onChange={(e) => set({ weaponBonus: num(e.target.value) })}>
                 <option value="">нет</option>
                 <option value="1">+1</option>
                 <option value="2">+2</option>
@@ -281,7 +298,39 @@ export function HomebrewPage() {
             </label>
           </>
         )}
-        <span className="muted small">Особые эффекты (сбить с ног, оттолкнуть) опиши текстом в описании — мастер добавит их в Foundry.</span>
+      </div>
+
+      <h2 className="section-title">Свойства</h2>
+      <div className="form">
+        <span className="muted small">
+          Работают в Foundry сами, пока предмет надет{form.attunement ? ' и настроен' : ''}: бонусы, преимущество, скорость, зрение, сопротивления.
+        </span>
+        <EffectsEditor effects={form.effects} onChange={(effects) => set({ effects })} />
+      </div>
+
+      <h2 className="section-title">Заклинания из предмета</h2>
+      <div className="form">
+        <SpellsEditor spells={form.spells} showCost={hasUses(form)} onChange={(spells) => set({ spells })} />
+        {!hasUses(form) && form.spells.length > 0 && <span className="muted small">У предмета нет зарядов: заклинания будут без ограничений. Добавь заряды выше, если нужно.</span>}
+      </div>
+
+      <h2 className="section-title">Лечение</h2>
+      <div className="form">
+        <label className="check-row">
+          <input type="checkbox" checked={form.heal !== null} onChange={(e) => set({ heal: e.target.checked ? NEW_HEAL : null })} />
+          Предмет лечит (например, зелье)
+        </label>
+        {form.heal && <HealEditor heal={form.heal} showCost={hasUses(form)} onChange={(heal) => set({ heal })} />}
+      </div>
+
+      <h2 className="section-title">Урон со спасброском</h2>
+      <div className="form">
+        <label className="check-row">
+          <input type="checkbox" checked={form.save !== null} onChange={(e) => set({ save: e.target.checked ? NEW_SAVE : null })} />
+          Цель делает спасбросок (взрыв, дыхание, яд)
+        </label>
+        {form.save && <SaveEditor save={form.save} showCost={hasUses(form)} onChange={(save) => set({ save })} />}
+        <span className="muted small">Чего нет в списках (сбить с ног, оттолкнуть, превращение), опиши текстом в описании — мастер добавит в Foundry.</span>
       </div>
 
       <h2 className="section-title">Итог</h2>
