@@ -92,7 +92,7 @@ export function LevelUpPage() {
     const m = new Map<string, number>()
     if (!plan) return m
     for (const t of plan.traits) if (t.listKey) m.set(t.advId, traitChoices(t, lookup).length)
-    for (const c of plan.choices) if (c.listKey) m.set(c.advId, optionChoices(c, lookup, owned).length)
+    for (const c of plan.choices) if (c.listKey) m.set(c.advId, c.pool.length + optionChoices(c, lookup, owned).length)
     return m
   }, [plan, lookup, owned])
   const problems = plan && current ? levelUpProblems(plan, current, available) : []

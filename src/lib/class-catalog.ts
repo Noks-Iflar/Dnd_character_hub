@@ -38,7 +38,8 @@ export const optionListKey = (type: string, subtype: string) => `option-list:${t
 /** Trait choices with labels: traitListKey('weapon') for weapon mastery. */
 export const traitListKey = (trait: string) => `trait-list:${trait}`
 
-export type TraitEntry = { key: string; label: string; leaf: boolean }
+/** mastery: the weapon's mastery property ("" none), absent when the export did not read it */
+export type TraitEntry = { key: string; label: string; leaf: boolean; mastery?: string }
 
 export type CatalogParse = { ok: true; rows: CatalogRow[]; counts: Record<CatalogKind, number> } | { ok: false; error: string }
 
@@ -131,7 +132,7 @@ export function parseClassesExport(text: string): CatalogParse {
   for (const [trait, entries] of Object.entries(isObject(raw.traitLists) ? raw.traitLists : {})) {
     const clean = arr(entries)
       .filter(isObject)
-      .map((e) => ({ key: str(e.key) ?? '', label: str(e.label) ?? '', leaf: e.leaf === true }))
+      .map((e) => ({ key: str(e.key) ?? '', label: str(e.label) ?? '', leaf: e.leaf === true, ...(typeof e.mastery === 'string' ? { mastery: e.mastery } : {}) }))
       .filter((e) => e.key && e.label)
     if (clean.length) list(traitListKey(trait), trait, { entries: clean })
   }
@@ -232,7 +233,7 @@ export function lookupFrom(rows: CatalogRow[], classIdentifier: string): Catalog
     if (Array.isArray(r.data.entries))
       traitLists.set(
         r.uuid,
-        r.data.entries.filter(isObject).map((e) => ({ key: String(e.key), label: String(e.label), leaf: e.leaf === true })),
+        r.data.entries.filter(isObject).map((e) => ({ key: String(e.key), label: String(e.label), leaf: e.leaf === true, ...(typeof e.mastery === 'string' ? { mastery: e.mastery } : {}) })),
       )
     else spellLists.set(r.uuid, new Set(arr(r.data.uuids).filter((u): u is string => typeof u === 'string').map(normUuid)))
   }

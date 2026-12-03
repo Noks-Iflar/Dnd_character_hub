@@ -106,8 +106,8 @@ export function ChoiceSection({ choice, form, set, lookup, known, owned }: Choic
     : ''
   const listKnown = choice.spells ? choice.spells.lists.some((k) => lookup.spellLists.has(k)) : false
   const offered = choice.listKey ? optionChoices(choice, lookup, owned) : null
-  const need = offered ? Math.min(choice.count, offered.length) : choice.count
-  const pool = offered ? offered.map((r) => r.uuid) : choice.pool
+  const need = offered ? Math.min(choice.count, choice.pool.length + offered.length) : choice.count
+  const pool = [...new Set([...choice.pool, ...(offered ?? []).map((r) => r.uuid)])]
   const picker = (onPick: (p: Picked) => void) => <Picker choice={choice} pool={pool} lookup={lookup} fits={fits} taken={taken} onPick={onPick} />
 
   return (
@@ -129,7 +129,7 @@ export function ChoiceSection({ choice, form, set, lookup, known, owned }: Choic
           {circles ? ` (${circles}${choice.spells?.schools.length ? `, школы: ${choice.spells.schools.map((x) => SCHOOL_RU[x] ?? x).join(', ')}` : ''}${listKnown ? ', из списка класса' : ''})` : ''}.
         </span>
       )}
-      {offered && offered.length === 0 && (
+      {offered && offered.length === 0 && choice.pool.length === 0 && (
         <span className="muted small">Списка пока нет: мастер ещё не загрузил новую выгрузку классов. Выберешь вместе с мастером.</span>
       )}
 
@@ -205,7 +205,14 @@ function Picker({ choice, pool, lookup, fits, taken, onPick }: PickerProps) {
       />
     )
   const current = new Set(choice.current.map((c) => plainName(c.name)))
-  const options = pool.filter((u) => !taken.has(u) && !current.has(plainName(catalogName(lookup, u))))
+  // the same feature can come from the pool and from the type list (or from two packs): one per name
+  const seen = new Set<string>()
+  const options = pool.filter((u) => {
+    const name = plainName(catalogName(lookup, u))
+    if (taken.has(u) || current.has(name) || seen.has(name)) return false
+    seen.add(name)
+    return true
+  })
   return (
     <div className="card list">
       {options.map((u) => (

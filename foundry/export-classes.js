@@ -242,6 +242,13 @@
     // Weapon mastery, tools, languages: trait choices with labels in the world's language
     const traitLists = {};
     for (const trait of ['weapon', 'armor', 'tool', 'languages']) traitLists[trait] = await traitList(trait);
+    // Weapon mastery is only for weapons with a mastery property: read it from each base weapon
+    for (const entry of traitLists.weapon) {
+      if (!entry.leaf) continue;
+      const uuid = safe(() => CONFIG.DND5E.weaponIds[entry.key.split(':').pop()]);
+      const base = uuid ? await fromUuid(uuid).catch(() => null) : null;
+      entry.mastery = base ? safe(() => base.system.mastery) || '' : null;
+    }
 
     const identifiers = [...new Set(classes.map((c) => c.identifier).filter(Boolean))];
     const spells = await spellLists(identifiers);
@@ -271,7 +278,7 @@
       content:
         `<p>Классов и подклассов: ${classes.length}, умений: ${features.length}, списков заклинаний: ${Object.keys(spells.lists).length}` +
         `, списков выбора: ${Object.entries(optionLists).map(([k, v]) => `${k} — ${v.length}`).join(', ') || 'нет'}` +
-        `, оружия для мастерства: ${traitLists.weapon.filter((t) => t.leaf).length}` +
+        `, оружия со свойством мастерства: ${traitLists.weapon.filter((t) => t.leaf && t.mastery).length} из ${traitLists.weapon.filter((t) => t.leaf).length}` +
         `${missing.length ? `, не найдено ссылок: ${missing.length}` : ''}.</p><p>Файл ${filename}, ${megabytes} МБ.</p>`,
       ok: { label: 'Скачать файл', callback: () => save() },
       rejectClose: false,

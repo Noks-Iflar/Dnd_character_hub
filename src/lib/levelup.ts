@@ -241,10 +241,11 @@ function itemChoice(source: JsonObject, adv: JsonObject, level: number, classLis
     const filter = { lists: spellLists.length ? spellLists : lists.length ? [] : classLists, minLevel, maxLevel, schools }
     return { advId, title, count, replacement, kind: 'spell', hint, spells: filter, pool: [], listKey: null, maxLevel: level, current }
   }
-  if (pool.length) return { advId, title, count, replacement, kind: 'pool', hint, spells: null, pool, listKey: null, maxLevel: level, current }
-  // Offered by item type (invocations, origin feats): the list comes from the class catalog
+  // Offered by item type (invocations, fighting styles, origin feats): the list comes from the class
+  // catalog, next to the items the pool names (the ranger's pool holds only Druidic Warrior)
   const type = str(restriction.type)
-  if (type) return { advId, title, count, replacement, kind: 'pool', hint, spells: null, pool: [], listKey: optionListKey(type, str(restriction.subtype) ?? ''), maxLevel: level, current }
+  const listKey = type ? optionListKey(type, str(restriction.subtype) ?? '') : null
+  if (pool.length || listKey) return { advId, title, count, replacement, kind: 'pool', hint, spells: null, pool, listKey, maxLevel: level, current }
   if (count <= 0) return null
   return { key: `choice:${advId}`, title, detail: `выбери ${count}` }
 }

@@ -8,12 +8,15 @@ import { get, isObject, num } from './snapshot/read'
 export const plainName = (name: string) => name.replace(/\s*\[[^\]]*\]\s*$/, '').trim().toLowerCase()
 
 /** Name without a kind prefix ("Инвокация: Мистический разум" → "мистический разум"). */
-const baseName = (name: string) => plainName(name.replace(/^[^:]{2,20}:\s*/, ''))
+const baseName = (name: string) => plainName(stripKind(name))
 
-/** Name of a granted or offered feature: from the catalog, else the end of the uuid. */
+/** Name of a granted or offered feature: from the catalog without a kind prefix ("Инвокация: "), else from the uuid. */
 export function catalogName(lookup: CatalogLookup, uuid: string): string {
-  return lookup.byUuid.get(normUuid(uuid))?.name ?? idToWords(uuid.split('.').pop() ?? uuid)
+  const name = lookup.byUuid.get(normUuid(uuid))?.name
+  return name ? stripKind(name) : idToWords(uuid.split('.').pop() ?? uuid)
 }
+
+const stripKind = (name: string) => name.replace(/^(Инвокация|Манёвр|Маневр|Метамагия|Инфузия|Боевой стиль):\s*/i, '')
 
 /** AG ids read like names: "phbfstBlindFight" → "Blind Fight", "phbftrImprovedCo" → "Improved Co". */
 export function idToWords(id: string): string {
@@ -73,6 +76,8 @@ export function traitChoices(t: TraitOption, lookup: CatalogLookup): TraitEntry[
   const held = new Set(t.held)
   return (lookup.traitLists.get(t.listKey) ?? [])
     .filter((e) => e.leaf && t.pool.some((p) => fitsPattern(e.key, p)) && !held.has(e.key.split(':').pop() ?? ''))
+    // mastery needs a weapon with a mastery property (firearms have none); unknown in older exports
+    .filter((e) => t.mode !== 'mastery' || e.mastery === undefined || e.mastery !== '')
     .sort((a, b) => a.label.localeCompare(b.label, 'ru'))
 }
 
@@ -94,7 +99,7 @@ export function optionChoices(c: ChoiceOption, lookup: CatalogLookup, have: Read
     if (have.has(key) && !repeatable) continue
     if (!byName.has(key) || (row.source?.startsWith('ag-') && !byName.get(key)?.source?.startsWith('ag-'))) byName.set(key, row)
   }
-  return [...byName.values()].sort((a, b) => prerequisiteLevel(a) - prerequisiteLevel(b) || a.name.localeCompare(b.name, 'ru'))
+  return [...byName.values()].sort((a, b) => baseName(a.name).localeCompare(baseName(b.name), 'ru'))
 }
 
 /** Names of the character's items without the English part, to hide what is already taken. */
