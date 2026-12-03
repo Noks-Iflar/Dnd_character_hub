@@ -6,6 +6,7 @@ import { traitLabel, type ChoiceOption, type LevelUpForm, type LevelUpPlan, type
 import type { LibraryRow } from '../../lib/library'
 import { Description } from '../sheet/bits'
 import { LibraryPicker } from '../library/LibraryPicker'
+import { SpellBrowser } from './SpellBrowser'
 
 type SetForm = (patch: Partial<LevelUpForm>) => void
 type Picked = { uuid: string; name: string }
@@ -108,7 +109,7 @@ export function ChoiceSection({ choice, form, set, lookup, known, owned }: Choic
   const offered = choice.listKey ? optionChoices(choice, lookup, owned) : null
   const need = offered ? Math.min(choice.count, choice.pool.length + offered.length) : choice.count
   const pool = [...new Set([...choice.pool, ...(offered ?? []).map((r) => r.uuid)])]
-  const picker = (onPick: (p: Picked) => void) => <Picker choice={choice} pool={pool} lookup={lookup} fits={fits} taken={taken} onPick={onPick} />
+  const picker = (onPick: (p: Picked) => void, left: number) => <Picker choice={choice} pool={pool} lookup={lookup} fits={fits} taken={taken} left={left} onPick={onPick} />
 
   return (
     <section className="form">
@@ -145,7 +146,7 @@ export function ChoiceSection({ choice, form, set, lookup, known, owned }: Choic
           ))}
         </ul>
       )}
-      {entry.chosen.length < need && picker((p) => update({ chosen: [...entry.chosen, p] }))}
+      {(choice.kind === 'spell' || entry.chosen.length < need) && picker((p) => update({ chosen: [...entry.chosen, p] }), need - entry.chosen.length)}
 
       {choice.replacement && choice.current.length > 0 && (choice.kind === 'spell' || pool.length > 0) && (
         <>
@@ -180,7 +181,7 @@ export function ChoiceSection({ choice, form, set, lookup, known, owned }: Choic
                 </BrushButton>
               </div>
             ) : (
-              picker((p) => entry.replace && update({ replace: { ...entry.replace, with: p } }))
+              picker((p) => entry.replace && update({ replace: { ...entry.replace, with: p } }), 1)
             ))}
         </>
       )}
@@ -190,20 +191,10 @@ export function ChoiceSection({ choice, form, set, lookup, known, owned }: Choic
 
 const SCHOOL_RU: Record<string, string> = { abj: 'ограждение', con: 'вызов', div: 'прорицание', enc: 'очарование', evo: 'воплощение', ill: 'иллюзия', nec: 'некромантия', trs: 'преобразование' }
 
-type PickerProps = { choice: ChoiceOption; pool: string[]; lookup: CatalogLookup; fits: (r: LibraryRow) => boolean; taken: ReadonlySet<string>; onPick: (p: Picked) => void }
+type PickerProps = { choice: ChoiceOption; pool: string[]; lookup: CatalogLookup; fits: (r: LibraryRow) => boolean; taken: ReadonlySet<string>; left: number; onPick: (p: Picked) => void }
 
-function Picker({ choice, pool, lookup, fits, taken, onPick }: PickerProps) {
-  if (choice.kind === 'spell')
-    return (
-      <LibraryPicker
-        label="Найти заклинание"
-        placeholder="Например: огненный шар"
-        filter={fits}
-        browse={30}
-        detail={(r) => (r.level ? `${r.level} круг` : 'заговор')}
-        onPick={(r) => onPick({ uuid: r.uuid, name: r.name })}
-      />
-    )
+function Picker({ choice, pool, lookup, fits, taken, left, onPick }: PickerProps) {
+  if (choice.kind === 'spell') return <SpellBrowser fits={fits} left={left} onPick={(r) => onPick({ uuid: r.uuid, name: r.name })} />
   const current = new Set(choice.current.map((c) => plainName(c.name)))
   // the same feature can come from the pool and from the type list (or from two packs): one per name
   const seen = new Set<string>()

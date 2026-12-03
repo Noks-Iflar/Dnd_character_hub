@@ -209,3 +209,13 @@ describe.skipIf(!hasLv)('choices by item type', () => {
     expect(levelUpProblems(plan, emptyLevelUp(plan), new Map([[inv.advId, 20]]))).toContain('Потусторонние инвокации: выбери 1.')
   })
 })
+
+const decPath = 'fixtures/snapshots/party-2026-12.json'
+describe.skipIf(!existsSync(decPath))('wizard spellbook', () => {
+  it('wizard 5 → 6: two spells of circles 1–3 for the spellbook', () => {
+    const src = (JSON.parse(readFileSync(decPath, 'utf8')).snapshots as { source: JsonObject }[]).map((s) => s.source).find((s) => String(s.name).includes('Аврелион'))!
+    const plan = levelUpPlan(src, String(classItems(src)[0]!._id))!
+    expect(plan.classIdentifier).toBe('wizard')
+    expect([plan.newSpells, plan.newSpellsMinLevel, plan.maxSpellLevel]).toEqual([2, 1, 3])
+  })
+})
