@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { ChangeValue } from '../../lib/snapshot/changes'
 import type { Sheet, SheetAttack, SheetResource } from '../../lib/snapshot/sheet'
 import { ruLabel } from './labels'
@@ -15,6 +16,8 @@ export type RollMode = 'normal' | 'adv' | 'dis'
 export type TabProps = {
   sheet: Sheet
   edit?: SheetEdit
+  /** actions under the portrait on «Лист» (level-up) */
+  mainActions?: ReactNode
   rollD20: (label: string, mod: number | null) => void
   rollDamage: (attack: SheetAttack) => void
   setResource: (resource: SheetResource, remaining: number) => void

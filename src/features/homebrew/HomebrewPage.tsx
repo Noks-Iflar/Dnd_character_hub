@@ -25,7 +25,7 @@ import {
 } from '../../lib/homebrew'
 import type { LibraryRow } from '../../lib/library'
 import { LibraryPicker } from '../library/LibraryPicker'
-import { EffectsEditor, HealEditor, SaveEditor, SpellsEditor } from './HomebrewExtras'
+import { EffectsEditor, HealEditor, RiderFields, SaveEditor, SpellsEditor } from './HomebrewExtras'
 import { useViewer } from '../lore/useViewer'
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -296,6 +296,7 @@ export function HomebrewPage() {
               <input type="checkbox" checked={form.attack.addMod} onChange={(e) => setAttack({ addMod: e.target.checked })} />
               Плюс модификатор характеристики к урону
             </label>
+            <RiderFields rider={form.attack.rider} note={form.attack.note} when="При попадании цель" onChange={setAttack} />
           </>
         )}
       </div>
@@ -330,7 +331,7 @@ export function HomebrewPage() {
           Цель делает спасбросок (взрыв, дыхание, яд)
         </label>
         {form.save && <SaveEditor save={form.save} showCost={hasUses(form)} onChange={(save) => set({ save })} />}
-        <span className="muted small">Чего нет в списках (сбить с ног, оттолкнуть, превращение), опиши текстом в описании — мастер добавит в Foundry.</span>
+        <span className="muted small">Чего нет в списках (превращение, особые условия), опиши текстом в описании — мастер добавит в Foundry.</span>
       </div>
 
       <h2 className="section-title">Итог</h2>

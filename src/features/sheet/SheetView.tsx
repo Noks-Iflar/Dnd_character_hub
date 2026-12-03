@@ -73,7 +73,7 @@ const TABS: { id: TabId; label: string; icon: ReactNode }[] = [
 const MODE_SUFFIX: Record<RollMode, string> = { normal: '', adv: ' (преимущество)', dis: ' (помеха)' }
 
 /** Character sheet with tabs and a bottom menu. With `edit`, allowed fields can be changed. */
-export function SheetView({ sheet, edit, notes }: { sheet: Sheet; edit?: SheetEdit; notes?: NotesBinding }) {
+export function SheetView({ sheet, edit, notes, mainActions }: { sheet: Sheet; edit?: SheetEdit; notes?: NotesBinding; mainActions?: ReactNode }) {
   const [tab, setTab] = useState<TabId>('main')
   const [mode, setMode] = useState<RollMode>('normal')
   const [shown, setShown] = useState<ShownRoll | null>(null)
@@ -82,6 +82,7 @@ export function SheetView({ sheet, edit, notes }: { sheet: Sheet; edit?: SheetEd
   const props: TabProps = {
     sheet,
     edit,
+    mainActions,
     rollD20(label, mod) {
       if (mod === null) return
       const result = roll(d20(mod, mode))

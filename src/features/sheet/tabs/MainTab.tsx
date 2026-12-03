@@ -8,7 +8,7 @@ import { Stepper } from '../Stepper'
 import { BrushButton } from '../../../components/BrushButton'
 
 /** "Лист": portrait, HP and defence, abilities, saves, skills. */
-export function MainTab({ sheet, edit, rollD20 }: TabProps) {
+export function MainTab({ sheet, edit, rollD20, mainActions }: TabProps) {
   const [allSkills, setAllSkills] = useState(false)
   const hpMax = sheet.hp.max.value
   const hpPercent = hpMax && sheet.hp.value !== null ? Math.max(0, Math.min(100, (sheet.hp.value / hpMax) * 100)) : 0
@@ -29,6 +29,7 @@ export function MainTab({ sheet, edit, rollD20 }: TabProps) {
           </span>
         </div>
       </header>
+      {mainActions}
 
       <section className="card vitals" aria-label="Хиты и защита">
         <div className="hp-line">

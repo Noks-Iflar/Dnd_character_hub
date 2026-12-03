@@ -11,6 +11,7 @@ import type { Snapshot } from '../../lib/snapshot/types'
 import type { NotesBinding } from '../sheet/NotesEditor'
 import { SheetView, type SheetEdit } from '../sheet/SheetView'
 import { AppHeader } from '../../components/AppHeader'
+import { LineIcon } from '../../components/LineIcon'
 import { BrushButton } from '../../components/BrushButton'
 import { ChangeLine } from '../../components/ChangeLine'
 import { countDecisions, reviewLines } from '../../lib/review'
@@ -136,17 +137,6 @@ export function CharacterPage() {
           <BrushButton icon="letters-bundle" className="history-btn" to={`/character/${id}/history`}>
             История версий
           </BrushButton>
-          {levelUp ? (
-            <BrushButton variant="link" to={`/character/${id}/level-up`}>
-              Повышение до {String(levelUp.newValue)} уровня: {levelUp.review === 'accepted' ? 'мастер принял' : 'ждёт мастера'}
-            </BrushButton>
-          ) : (
-            !inGame && (
-              <BrushButton variant="link" to={`/character/${id}/level-up`}>
-                Повысить уровень
-              </BrushButton>
-            )
-          )}
           {inGame ? (
             <span className="chip chip-blood">Идёт игра: правки закрыты до следующего снимка</span>
           ) : (
@@ -180,7 +170,23 @@ export function CharacterPage() {
           )}
         </div>
       )}
-      {view && <SheetView sheet={view.sheet} edit={edit} notes={notes} />}
+      {view && (
+        <SheetView
+          sheet={view.sheet}
+          edit={edit}
+          notes={notes}
+          mainActions={
+            state.status === 'online' && (levelUp || !inGame) ? (
+              <BrushButton className="brush-btn--green" to={`/character/${id}/level-up`}>
+                <LineIcon name="up" />
+                {levelUp
+                  ? `Повышение до ${String(levelUp.newValue)} уровня: ${levelUp.review === 'accepted' ? 'мастер принял' : 'ждёт мастера'}`
+                  : 'Повысить уровень'}
+              </BrushButton>
+            ) : undefined
+          }
+        />
+      )}
     </>
   )
 }

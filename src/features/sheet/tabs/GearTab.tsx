@@ -1,4 +1,5 @@
 import { itemPath } from '../../../lib/snapshot/changes'
+import { LineIcon } from '../../../components/LineIcon'
 import { BrushButton } from '../../../components/BrushButton'
 import { Description } from '../bits'
 import { COINS, EQUIPPABLE, type TabProps } from '../sheet-ui'
@@ -35,8 +36,9 @@ export function GearTab({ sheet, edit }: TabProps) {
 
       <h2 className="section-title">Снаряжение</h2>
       {edit?.characterId && (
-        <BrushButton variant="link" to={`/homebrew/new?character=${edit.characterId}`}>
-          + Свой предмет
+        <BrushButton className="brush-btn--blue" to={`/homebrew/new?character=${edit.characterId}`}>
+          <LineIcon name="plus" />
+          Свой предмет
         </BrushButton>
       )}
       {sheet.inventory.length === 0 ? (

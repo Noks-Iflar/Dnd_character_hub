@@ -1,7 +1,7 @@
 // Homebrew items made by players: the form they fill in, and the Foundry item data built from it.
 // Field names follow dnd5e 6.1 as seen in fixtures/ (party snapshots, fixtures/items/shield-of-the-knight.json).
 import { ABILITY_LABEL, type AbilityKey } from './snapshot/sheet'
-import { buildEffect, EFFECTS, effectLine, effectProblems, type HomebrewEffect } from './homebrew-effects'
+import { buildEffect, buildRiderEffect, EFFECTS, effectLine, effectProblems, isRider, riderLine, type HomebrewEffect, type HomebrewRider } from './homebrew-effects'
 
 export type Rarity = '' | 'common' | 'uncommon' | 'rare' | 'veryRare' | 'legendary' | 'artifact'
 export type Recovery = 'dawn' | 'lr' | 'sr'
@@ -23,6 +23,10 @@ export type HomebrewAttack = {
   /** adds the attacker's ability modifier to the damage (@mod) */
   addMod: boolean
   damageType: DamageType
+  /** a condition put on the target on a hit */
+  rider?: HomebrewRider | null
+  /** what else happens (pushed 10 ft...): shown in the chat when used */
+  note?: string
 }
 
 /** A spell cast from the item (a library spell), like the Hat of Disguise. */
@@ -44,6 +48,9 @@ export type HomebrewSave = {
   /** feet; 0 = self (an aura or a breath) */
   range: number
   cost: number
+  /** a condition put on the target when it fails the save */
+  rider?: HomebrewRider | null
+  note?: string
 }
 
 /** What the player fills in. Stored in changes.homebrew as is (version 1). */
@@ -152,6 +159,7 @@ export function formProblems(f: HomebrewForm): string[] {
     if (!Number.isInteger(f.attack.bonus) || Math.abs(f.attack.bonus) > 10) out.push('Бонус урона — от −10 до +10.')
     if (!Number.isInteger(f.attack.range) || f.attack.range < 5 || f.attack.range > 600) out.push('Дальность атаки — от 5 до 600 фт.')
   }
+  for (const note of [f.attack?.note, f.save?.note]) if (note && note.length > 300) out.push('Пояснение к действию длиннее 300 знаков.')
   if (f.weaponBonus !== null && (!Number.isInteger(f.weaponBonus) || f.weaponBonus < 1 || f.weaponBonus > 3)) out.push('Бонус оружия — от +1 до +3.')
   out.push(...effectProblems(f.effects))
   if (f.spells.length > 8) out.push('Заклинаний больше 8.')
@@ -183,14 +191,14 @@ export function formSummary(f: HomebrewForm): string[] {
   if (f.weaponBonus) out.push(`+${f.weaponBonus} к атаке и урону`)
   out.push(...f.effects.map(effectLine))
   if (f.charges) out.push(`Зарядов: ${f.charges}, восстанавливаются ${RECOVERY_RU[f.recovery]}`)
-  if (f.attack) out.push(`${f.attack.name}: ${damageFormula(f.attack).replace('@mod', 'мод.')}, урон ${DAMAGE_RU[f.attack.damageType]}, ${f.attack.melee ? 'рукопашная' : 'дальнобойная'}, ${f.attack.range} фт`)
+  if (f.attack) out.push(`${f.attack.name}: ${damageFormula(f.attack).replace('@mod', 'мод.')}, урон ${DAMAGE_RU[f.attack.damageType]}, ${f.attack.melee ? 'рукопашная' : 'дальнобойная'}, ${f.attack.range} фт${f.attack.rider ? `, ${riderLine(f.attack.rider)}` : ''}${f.attack.note?.trim() ? `; ${f.attack.note.trim()}` : ''}`)
   const costText = (cost: number) => (cost && hasUses(f) ? `, ${cost === 1 ? '1 заряд' : `зарядов: ${cost}`}` : '')
   for (const s of f.spells) out.push(`Заклинание «${s.name}»${s.level ? ` (${s.level} круг)` : ''}${costText(s.cost)}`)
   if (f.heal) out.push(`${f.heal.name.trim() || 'Лечение'}: ${f.heal.dice}d${f.heal.die}${f.heal.bonus ? ` + ${f.heal.bonus}` : ''} хитов${costText(f.heal.cost)}`)
   if (f.save) {
     const s = f.save
     out.push(
-      `${s.name}: спасбросок ${ABILITY_LABEL[s.ability]} СЛ ${s.dc}, ${s.dice}d${s.die} урон ${DAMAGE_RU[s.damageType]}, ${s.half ? 'половина при успехе' : 'ничего при успехе'}, ${s.range ? `${s.range} фт` : 'на себя'}${costText(s.cost)}`,
+      `${s.name}: спасбросок ${ABILITY_LABEL[s.ability]} СЛ ${s.dc}, ${s.dice}d${s.die} урон ${DAMAGE_RU[s.damageType]}, ${s.half ? 'половина при успехе' : 'ничего при успехе'}, ${s.range ? `${s.range} фт` : 'на себя'}${s.rider ? `, при провале ${riderLine(s.rider)}` : ''}${s.note?.trim() ? `; ${s.note.trim()}` : ''}${costText(s.cost)}`,
     )
   }
   return out
@@ -224,7 +232,7 @@ export function randomId(random: () => number = Math.random): string {
 type Json = Record<string, unknown>
 
 /** The item's attack, shaped like the «Forceful Bash» activity of the knight's shield. */
-export function attackActivity(a: HomebrewAttack, id: string): Json {
+export function attackActivity(a: HomebrewAttack, id: string, riderId: string | null = null): Json {
   return {
     _id: id,
     type: 'attack',
@@ -232,9 +240,10 @@ export function attackActivity(a: HomebrewAttack, id: string): Json {
     sort: 0,
     activation: { type: 'action', value: null, override: false, condition: '' },
     consumption: { scaling: { allowed: false }, spellSlot: true, targets: [] },
-    description: { chatFlavor: '' },
+    description: { chatFlavor: a.note?.trim() ?? '' },
     duration: { units: 'inst', concentration: false, override: false, expiry: null },
-    effects: [],
+    // like the knight's shield: the condition effect is offered on a hit
+    effects: riderId ? [{ _id: riderId, level: { min: null, max: null }, uuid: null }] : [],
     range: { override: true, units: 'ft', special: '', value: String(a.range) },
     target: {
       template: { contiguous: false, units: 'ft', type: '', stationary: false },
@@ -315,9 +324,12 @@ export function healActivity(h: HomebrewHeal, id: string, cost: number, activati
   }
 }
 
-export function saveActivity(v: HomebrewSave, id: string, cost: number): Json {
+export function saveActivity(v: HomebrewSave, id: string, cost: number, riderId: string | null = null): Json {
   return {
     ...activityBase('save', id, v.name.trim(), cost, 'action'),
+    description: { chatFlavor: v.note?.trim() ?? '' },
+    // like Alchemist's Fire: the condition goes on a target that fails the save
+    effects: riderId ? [{ _id: riderId, level: {}, onSave: false, uuid: null }] : [],
     range: v.range ? { override: true, units: 'ft', special: '', value: String(v.range) } : { override: true, units: 'self', special: '' },
     damage: { parts: [damagePart(v.dice, v.die, '', [v.damageType])], onSave: v.half ? 'half' : 'none', critical: { allow: false } },
     save: { ability: [v.ability], dc: { calculation: '', formula: String(v.dc) }, visible: true },
@@ -345,19 +357,26 @@ export function buildFoundryItem(f: HomebrewForm, newId: () => string = () => ra
   if (f.acBonus && takesAcBonus(f)) system.armor = { magicalBonus: String(f.acBonus) }
   if (f.weaponBonus && takesWeaponBonus(f)) system.magicalBonus = f.weaponBonus
 
+  const effects: Json[] = []
+  const rider = (r: HomebrewRider | null | undefined): string | null => {
+    if (!isRider(r)) return null
+    const id = newId()
+    effects.push(buildRiderEffect(r, magic, id))
+    return id
+  }
   const activities: Json = {}
   const put = (make: (id: string) => Json) => {
     const id = newId()
     activities[id] = make(id)
   }
-  if (f.attack) put((id) => attackActivity(f.attack!, id))
+  if (f.attack) put((id) => attackActivity(f.attack!, id, rider(f.attack!.rider)))
   for (const s of f.spells) put((id) => castActivity(s, id, cost(s.cost)))
   if (f.heal) put((id) => healActivity(f.heal!, id, cost(f.heal!.cost), f.scratchKind === 'potion' && !f.baseUuid ? 'bonus' : 'action'))
-  if (f.save) put((id) => saveActivity(f.save!, id, cost(f.save!.cost)))
+  if (f.save) put((id) => saveActivity(f.save!, id, cost(f.save!.cost), rider(f.save!.rider)))
   if (Object.keys(activities).length) system.activities = activities
 
   const flags = { dndhub: { homebrew: true } }
-  const effects = f.effects.length ? [buildEffect(name, f.effects, magic, newId)] : []
+  if (f.effects.length) effects.unshift(buildEffect(name, f.effects, magic, newId))
 
   if (f.baseUuid) {
     const data: Json = { name, system, flags }

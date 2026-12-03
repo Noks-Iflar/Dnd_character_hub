@@ -209,3 +209,41 @@ describe('homebrew effects and actions', () => {
     expect(parsed?.spells).toEqual([])
   })
 })
+
+describe('conditions on the target', () => {
+  it.skipIf(!existsSync(shieldPath))('knocking prone is built like the real knight shield', () => {
+    const real = JSON.parse(readFileSync(shieldPath, 'utf8'))
+    const realEffect = real.effects[0]
+    const realRef = real.system.activities.ABPaLpY5mrKpB4ou.effects[0]
+    let n = 0
+    const out = buildFoundryItem({ ...knight(), attack: { ...knight().attack!, rider: { status: 'prone', seconds: null }, note: 'Толчок на 5 фт' } }, () => `id${++n}`)
+    const [effect] = out.data.effects as J[]
+    for (const key of ['type', 'transfer', 'statuses', 'duration', 'disabled']) expect(effect[key], key).toEqual(realEffect[key])
+    const attack = Object.values((out.data.system as J).activities as J)[0] as J
+    expect(attack.effects).toEqual([{ ...realRef, _id: effect._id }])
+    expect((attack.description as J).chatFlavor).toBe('Толчок на 5 фт')
+    expect(formSummary({ ...knight(), attack: { ...knight().attack!, rider: { status: 'prone', seconds: null } } })[3]).toContain('цель сбита с ног')
+  })
+
+  it('a failed save poisons the target for a minute; passive properties stay first', () => {
+    let n = 0
+    const out = buildFoundryItem(
+      {
+        ...emptyForm(),
+        name: 'Ядовитый флакон',
+        scratchKind: 'consumable',
+        effects: [{ kind: 'ac', target: '', value: 1 }],
+        save: { name: 'Яд', ability: 'con', dc: 12, dice: 1, die: 6, damageType: 'poison', half: false, range: 20, cost: 1, rider: { status: 'poisoned', seconds: 60 } },
+      },
+      () => `id${++n}`,
+    )
+    const effects = out.data.effects as J[]
+    expect(effects.map((e) => [e.transfer, e.statuses])).toEqual([
+      [true, []],
+      [false, ['poisoned']],
+    ])
+    expect(effects[1].duration).toMatchObject({ value: 60, units: 'seconds' })
+    const save = Object.values((out.data.system as J).activities as J)[0] as J
+    expect(save.effects).toEqual([{ _id: effects[1]._id, level: {}, onSave: false, uuid: null }])
+  })
+})
