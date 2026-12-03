@@ -15,6 +15,7 @@ import {
 import { listCharacters, type Character } from '../../lib/db'
 import { useViewer } from '../lore/useViewer'
 import { AddToInventory } from './AddToInventory'
+import { ClassCatalogUpload } from './ClassCatalogUpload'
 import { matches, metaLine, priceInCopper, RARITY_LABEL, RARITY_ORDER, rarityRank, TYPE_LABEL } from './labels'
 import { BrushButton, FileButton } from '../../components/BrushButton'
 
@@ -172,6 +173,9 @@ export function LibraryPage() {
 
       <div className="two-col library-layout">
       <aside className="two-col-side">
+      <BrushButton to="/homebrew/new" icon="sealed-letter">
+        Создать свой предмет
+      </BrushButton>
       {isGm && (
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <FileButton icon="sealed-letter" accept=".json,application/json" onChange={onFile}>
@@ -195,6 +199,7 @@ export function LibraryPage() {
               {progress}
             </span>
           )}
+          <ClassCatalogUpload />
         </div>
       )}
 

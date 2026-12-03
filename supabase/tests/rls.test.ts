@@ -736,3 +736,141 @@ describe('notification triggers', () => {
   })
 })
 
+describe('homebrew items', () => {
+  let hdb: PGlite
+  let velian = ''
+  let snap = ''
+  const form = `'{"v": 1, "name": "Щит Рыцаря", "rarity": "veryRare"}'`
+
+  const add = (uid: string, homebrew = form, extra = '', value = `'1'`) =>
+    runAs(
+      hdb,
+      uid,
+      `insert into public.changes (character_id, snapshot_id, kind, path, new_value, item_name, item_type, homebrew${extra ? ', item_uuid' : ''})
+       values ('${velian}', '${snap}', 'add_homebrew', 'add-homebrew', ${value}, 'Щит Рыцаря', 'equipment', ${homebrew}${extra ? `, '${extra}'` : ''}) returning id`,
+    )
+
+  beforeAll(async () => {
+    hdb = await createDb()
+    await hdb.exec(`
+      insert into auth.users values ('${GM}', 'gm@example.com'), ('${P1}', 'anya@example.com'), ('${P2}', 'dima@example.com');
+      update public.profiles set role = 'gm' where id = '${GM}';
+    `)
+    const c = await runAs(hdb, GM, `insert into public.characters (owner_id, name, foundry_actor_id) values ('${P1}', 'Velian', 'a1') returning id`)
+    if (!c.ok) throw new Error(c.error)
+    velian = String(c.rows[0]?.id)
+    const s = await runAs(hdb, GM, `insert into public.snapshots (character_id, data) values ('${velian}', '{}') returning id`)
+    if (!s.ok) throw new Error(s.error)
+    snap = String(s.rows[0]?.id)
+    await runAs(hdb, GM, `insert into public.library (uuid, source, pack, pack_label, category, type, name) values ('Compendium.x.Item.shield', 'ag', 'p', 'P', 'items', 'equipment', 'Щит')`)
+  })
+
+  it('the owner proposes a homebrew item, on a library base or from scratch', async () => {
+    expect((await add(P1)).ok).toBe(true)
+    expect((await add(P1, form, 'Compendium.x.Item.shield')).ok).toBe(true)
+  })
+
+  it('only for own character, with a form, one piece, and not too big', async () => {
+    expect((await add(P2)).ok).toBe(false)
+    expect((await add(P1, 'null')).ok).toBe(false)
+    expect((await add(P1, `'"текст"'`)).ok).toBe(false)
+    expect((await add(P1, form, '', `'2'`)).ok).toBe(false)
+    expect((await add(P1, `jsonb_build_object('v', 1, 'name', repeat('x', 30000))`)).ok).toBe(false)
+    expect((await add(P1, form, 'Compendium.x.Item.nope')).ok).toBe(false)
+  })
+
+  it('a homebrew form cannot ride on another kind of edit; nobody rewrites it later', async () => {
+    const r = await runAs(hdb, P1, `insert into public.changes (character_id, snapshot_id, path, new_value, homebrew) values ('${velian}', '${snap}', 'system.currency.gp', '5', ${form})`)
+    expect(r.ok).toBe(false)
+    expect((await runAs(hdb, GM, `update public.changes set homebrew = '{"v": 1, "name": "x"}'`)).ok).toBe(false)
+    expect(await runAs(hdb, P1, `update public.changes set review = 'accepted' returning id`)).toEqual({ ok: true, rows: [] })
+    const accepted = await runAs(hdb, GM, `update public.changes set review = 'accepted' where kind = 'add_homebrew' returning id`)
+    expect(accepted.ok && accepted.rows.length).toBe(2)
+  })
+})
+
+
+describe('level-up', () => {
+  let ldb: PGlite
+  let velian = ''
+  let snap = ''
+  const choice = `'{"v": 1, "classItemId": "cls0000000000001", "className": "Воин", "toLevel": 10}'`
+
+  const levelUp = (uid: string, data = choice, value = `'10'`, extra = '') =>
+    runAs(
+      ldb,
+      uid,
+      `insert into public.changes (character_id, snapshot_id, kind, path, new_value, level_up${extra ? ', item_uuid' : ''})
+       values ('${velian}', '${snap}', 'level_up', 'level-up', ${value}, ${data}${extra ? `, '${extra}'` : ''}) returning id`,
+    )
+
+  beforeAll(async () => {
+    ldb = await createDb()
+    await ldb.exec(`
+      insert into auth.users values ('${GM}', 'gm@example.com'), ('${P1}', 'anya@example.com'), ('${P2}', 'dima@example.com');
+      update public.profiles set role = 'gm' where id = '${GM}';
+    `)
+    const c = await runAs(ldb, GM, `insert into public.characters (owner_id, name, foundry_actor_id) values ('${P1}', 'Velian', 'a1') returning id`)
+    if (!c.ok) throw new Error(c.error)
+    velian = String(c.rows[0]?.id)
+    const s = await runAs(ldb, GM, `insert into public.snapshots (character_id, data) values ('${velian}', '{}') returning id`)
+    if (!s.ok) throw new Error(s.error)
+    snap = String(s.rows[0]?.id)
+    await runAs(ldb, GM, `insert into public.library (uuid, source, pack, pack_label, category, type, name) values ('Compendium.x.Item.feat', 'ag', 'p', 'P', 'feats', 'feat', 'Атлет')`)
+  })
+
+  it('only the owner, with the choices, a whole level 2..20, nothing else attached', async () => {
+    expect((await levelUp(P2)).ok).toBe(false)
+    expect((await levelUp(P1, 'null')).ok).toBe(false)
+    expect((await levelUp(P1, choice, `'21'`)).ok).toBe(false)
+    expect((await levelUp(P1, choice, `'1'`)).ok).toBe(false)
+    expect((await levelUp(P1, choice, `'9.5'`)).ok).toBe(false)
+    expect((await levelUp(P1, choice, `'10'`, 'Compendium.x.Item.feat')).ok).toBe(false)
+    const other = await runAs(ldb, P1, `insert into public.changes (character_id, snapshot_id, path, new_value, level_up) values ('${velian}', '${snap}', 'system.currency.gp', '5', ${choice})`)
+    expect(other.ok).toBe(false)
+  })
+
+  it('one open level-up at a time; a new one after the GM rejects or applies it', async () => {
+    expect((await levelUp(P1)).ok).toBe(true)
+    expect((await levelUp(P1)).ok).toBe(false)
+    expect((await runAs(ldb, GM, `update public.changes set review = 'rejected' where kind = 'level_up'`)).ok).toBe(true)
+    expect((await levelUp(P1)).ok).toBe(true)
+    expect((await runAs(ldb, GM, `update public.changes set review = 'accepted', applied_at = now() where kind = 'level_up' and review is null`)).ok).toBe(true)
+    expect((await levelUp(P1, choice, `'11'`)).ok).toBe(true)
+  })
+
+  it('nobody rewrites the choices later', async () => {
+    expect((await runAs(ldb, GM, `update public.changes set level_up = '{"v": 1}'`)).ok).toBe(false)
+    expect((await runAs(ldb, P1, `update public.changes set level_up = '{"v": 1}' returning id`)).ok).toBe(false)
+  })
+})
+
+describe('class catalog', () => {
+  let cdb: PGlite
+  const row = (uuid: string, kind = 'feature') =>
+    `insert into public.class_catalog (uuid, kind, name, data) values ('${uuid}', '${kind}', 'Второе дыхание', '{"description": "<p>…</p>"}')`
+
+  beforeAll(async () => {
+    cdb = await createDb()
+    await cdb.exec(`
+      insert into auth.users values ('${GM}', 'gm@example.com'), ('${P1}', 'anya@example.com');
+      update public.profiles set role = 'gm' where id = '${GM}';
+    `)
+  })
+
+  it('the GM loads and replaces entries; players only read; anonymous see nothing', async () => {
+    expect((await runAs(cdb, GM, row('f1'))).ok).toBe(true)
+    expect((await runAs(cdb, P1, row('f2'))).ok).toBe(false)
+    expect(await runAs(cdb, P1, 'select name from public.class_catalog')).toEqual({ ok: true, rows: [{ name: 'Второе дыхание' }] })
+    expect(await runAs(cdb, P1, `update public.class_catalog set name = 'x' returning uuid`)).toEqual({ ok: true, rows: [] })
+    expect(await runAs(cdb, P1, 'delete from public.class_catalog returning uuid')).toEqual({ ok: true, rows: [] })
+    expect(await runAs(cdb, null, 'select uuid from public.class_catalog')).toEqual({ ok: true, rows: [] })
+    const upsert = await runAs(cdb, GM, `${row('f1')} on conflict (uuid) do update set name = 'Второе дыхание+' returning name`)
+    expect(upsert).toEqual({ ok: true, rows: [{ name: 'Второе дыхание+' }] })
+  })
+
+  it('unknown kinds and non-object data are rejected', async () => {
+    expect((await runAs(cdb, GM, row('x1', 'monster'))).ok).toBe(false)
+    expect((await runAs(cdb, GM, `insert into public.class_catalog (uuid, kind, name, data) values ('x2', 'class', 'Воин', '[]')`)).ok).toBe(false)
+  })
+})

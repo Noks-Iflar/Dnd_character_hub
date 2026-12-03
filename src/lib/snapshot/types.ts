@@ -20,4 +20,4 @@ export type Snapshot = {
   portrait: string | null
 }
 
-export const SUPPORTED = { foundryVersion: '14.370', systemVersion: '6.1.0' } as const
+export const SUPPORTED = { foundryVersion: '14.370', systemVersion: '6.1.2' } as const

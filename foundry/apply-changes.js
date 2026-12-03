@@ -1,6 +1,7 @@
-// Dnd Hub: "Применить правки" (apply player edits). Foundry VTT 14.370, dnd5e 6.1.0. GM script macro.
+// Dnd Hub: "Применить правки" (apply player edits). Foundry VTT 14.370, dnd5e 6.1.2. GM script macro.
 // Reads dndhub-changes-<date>.json downloaded from the GM screen, shows a preview per character
 // and, after confirmation, writes the values to the actors and adds library items from compendiums.
+// Level-ups are only listed: the GM levels the character in Foundry's own advancement dialog.
 
 (async () => {
   // Same list as public.is_editable_path() in the app database
@@ -74,6 +75,19 @@
       const actor = game.actors.get(ch.actorId);
       const rows = [];
       for (const c of ch.changes ?? []) {
+        if (c.kind === 'level_up') {
+          // Done by hand in Foundry's advancement dialog: here only the player's choices and a check
+          const cls = actor?.items.get(c.classItemId);
+          const level = cls?.system?.levels ?? null;
+          const steps = Array.isArray(c.steps) ? c.steps.map(String) : [];
+          rows.push({ kind: 'levelup', className: String(c.className ?? cls?.name ?? 'класс'), toLevel: Number(c.toLevel), level, missing: !cls, steps });
+          continue;
+        }
+        if (c.kind === 'add_homebrew') {
+          const ok = typeof c.name === 'string' && c.data && typeof c.data === 'object';
+          rows.push(ok ? { kind: 'homebrew', name: c.name, base: c.base ?? null, data: c.data, addProperties: Array.isArray(c.addProperties) ? c.addProperties : [] } : { error: 'свой предмет: повреждённые данные' });
+          continue;
+        }
         if (c.kind === 'add_item') {
           const quantity = Math.trunc(Number(c.quantity));
           rows.push(quantity >= 1 ? { kind: 'add', uuid: c.uuid, name: c.name, quantity, type: c.type ?? null } : { error: `${c.name}: неверное количество` });
@@ -104,6 +118,10 @@
           .map((r) =>
             r.error
               ? `<tr><td colspan="4" style="color:#b3261e">Пропуск: ${esc(r.error)}</td></tr>`
+              : r.kind === 'levelup'
+                ? `<tr><td>Повышение уровня</td><td colspan="3"><b>${esc(r.className)} → ${esc(r.toLevel)}</b>${r.missing ? ' <span style="color:#b3261e">(класса нет у персонажа)</span>' : r.level >= r.toLevel ? ' <span style="color:#b3261e">(уже этот уровень)</span>' : ''}<br>${r.steps.map(esc).join('<br>')}<br><i>Сделай сам в окне повышения уровня, макрос его не применяет.</i></td></tr>`
+              : r.kind === 'homebrew'
+                ? `<tr><td>Свой предмет</td><td colspan="3"><b>${esc(r.name)}</b>${r.base ? ' — на основе предмета из компендиума' : ''}</td></tr>`
               : r.kind === 'add'
                 ? `<tr><td>${esc(ADD_LABEL[r.type] ?? 'Добавить предмет')}</td><td colspan="3"><b>${esc(r.name)}</b>${COUNTABLE.has(r.type ?? 'loot') ? ` ×${r.quantity}` : ''}</td></tr>`
                 : `<tr${r.conflict ? ' style="background:rgba(179,38,30,0.15)"' : ''}><td>${esc(r.label)}</td><td>${esc(show(r.was))}</td><td>${esc(show(r.current))}</td><td><b>${esc(show(r.value))}</b></td></tr>`,
@@ -148,6 +166,28 @@
       if (Object.keys(actorUpdate).length) await p.actor.update(actorUpdate);
       if (itemUpdates.size) await p.actor.updateEmbeddedDocuments('Item', [...itemUpdates.values()]);
 
+      // Homebrew: the player's changes over the compendium base (or a brand-new item)
+      for (const r of p.rows.filter((x) => x.kind === 'homebrew')) {
+        try {
+          let itemData = {};
+          if (r.base) {
+            const source = await fromUuid(r.base);
+            if (!source) throw new Error('основы нет в компендиуме');
+            itemData = source.toObject();
+            delete itemData._id;
+            foundry.utils.setProperty(itemData, '_stats.compendiumSource', r.base);
+          }
+          const baseProperties = Array.from(itemData.system?.properties ?? []);
+          const merged = foundry.utils.mergeObject(itemData, foundry.utils.deepClone(r.data), { inplace: false });
+          const properties = new Set([...(merged.system?.properties ?? []), ...baseProperties, ...r.addProperties]);
+          foundry.utils.setProperty(merged, 'system.properties', [...properties]);
+          await p.actor.createEmbeddedDocuments('Item', [merged]);
+          applied++;
+        } catch (e) {
+          problems.push(`${p.name}: ${r.name} — ${e?.message ?? e}`);
+        }
+      }
+
       for (const r of p.rows.filter((x) => x.kind === 'add')) {
         try {
           // Same item from the same compendium already carried: just increase the quantity
@@ -178,11 +218,17 @@
       }
     }
 
+    const levelUps = plan.filter((p) => p.actor).flatMap((p) => p.rows.filter((r) => r.kind === 'levelup' && !r.missing).map((r) => ({ name: p.name, ...r })));
+    const todo = levelUps.length
+      ? `<p><b>Осталось сделать вручную — повышение уровня</b> (лист персонажа → класс → уровень +1, в окне выбери так):</p><ul>${levelUps
+          .map((r) => `<li><b>${esc(r.name)}: ${esc(r.className)} → ${esc(r.toLevel)}</b><br>${r.steps.map(esc).join('<br>')}</li>`)
+          .join('')}</ul>`
+      : '';
     const summary = `Применено правок: ${applied}.${problems.length ? ` Не применено: ${problems.length}.` : ''}`;
     if (problems.length) console.warn('Dnd Hub | not applied', problems);
     await foundry.applications.api.DialogV2.prompt({
       window: { title: 'Dnd Hub: готово' },
-      content: `<p>${esc(summary)}</p>${problems.length ? `<ul>${problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}<p>Теперь в приложении нажми «Всё перенесено — отметить применёнными».</p>`,
+      content: `<p>${esc(summary)}</p>${problems.length ? `<ul>${problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${todo}<p>Когда всё сделано, в приложении нажми «Всё перенесено — отметить применёнными».</p>`,
       rejectClose: false,
     });
   } catch (e) {

@@ -5,6 +5,8 @@ import type { Change, ChangeValue, Review } from './snapshot/changes'
 import type { Snapshot } from './snapshot/types'
 import { supabase } from './supabase'
 import type { Profile } from './profile'
+import { buildFoundryItem, type HomebrewForm } from './homebrew'
+import type { LevelUpForm } from './levelup'
 
 export type CharacterStatus = 'in_game' | 'between_sessions'
 
@@ -144,7 +146,7 @@ export async function getCharacter(id: string): Promise<Character | null> {
 
 const changeValue = (v: unknown): ChangeValue | null => (typeof v === 'number' || typeof v === 'boolean' ? v : null)
 const reviewOf = (v: unknown): Review => (v === 'accepted' || v === 'rejected' ? v : null)
-const CHANGE_COLUMNS = 'id, kind, item_uuid, item_name, item_type, path, old_value, new_value, created_at, applied_at, review'
+const CHANGE_COLUMNS = 'id, kind, item_uuid, item_name, item_type, homebrew, level_up, path, old_value, new_value, created_at, applied_at, review'
 
 function toChange(row: unknown): Change | null {
   if (!isObject(row)) return null
@@ -155,7 +157,9 @@ function toChange(row: unknown): Change | null {
   if (!id || !path || newValue === null || !createdAt) return null
   return {
     id,
-    kind: row.kind === 'add_item' ? 'add_item' : 'set',
+    kind: row.kind === 'add_item' || row.kind === 'add_homebrew' || row.kind === 'level_up' ? row.kind : 'set',
+    homebrew: row.homebrew ?? null,
+    levelUp: row.level_up ?? null,
     itemUuid: str(row.item_uuid),
     itemName: str(row.item_name),
     itemType: str(row.item_type),
@@ -334,10 +338,47 @@ export async function addItemChange(input: { characterId: string; itemUuid: stri
   if (error) throw new Error(describeWriteError(error.message))
 }
 
+/** Records "create this homebrew item" for a character; the GM accepts or rejects it like any edit. */
+export async function addHomebrewChange(input: { characterId: string; form: HomebrewForm }) {
+  const snapshotId = await latestSnapshotId(input.characterId)
+  if (!snapshotId) throw new Error('У персонажа ещё нет снимка из Foundry.')
+  const item = buildFoundryItem(input.form)
+  const { error } = await client().from('changes').insert({
+    character_id: input.characterId,
+    snapshot_id: snapshotId,
+    kind: 'add_homebrew',
+    path: 'add-homebrew',
+    new_value: 1,
+    item_uuid: input.form.baseUuid,
+    item_name: input.form.name.trim(),
+    item_type: input.form.baseType ?? (typeof item.data.type === 'string' ? item.data.type : 'equipment'),
+    homebrew: input.form,
+  })
+  if (error) throw new Error(describeWriteError(error.message))
+}
+
 /** GM: deletes a character with all its snapshots, edits and notes (database cascades). */
 export async function deleteCharacter(id: string): Promise<void> {
   // Ask for the deleted row back: RLS silently deletes nothing for non-GMs
   const { data, error } = await client().from('characters').delete().eq('id', id).select('id')
   if (error) throw new Error(error.message)
   if (!data?.length) throw new Error('Персонаж не удалён: удалять может только мастер.')
+}
+
+/** Records the player's level-up choices; the GM accepts them and levels the character in Foundry. */
+export async function addLevelUpChange(input: { characterId: string; form: LevelUpForm }) {
+  const snapshotId = await latestSnapshotId(input.characterId)
+  if (!snapshotId) throw new Error('У персонажа ещё нет снимка из Foundry.')
+  const { error } = await client().from('changes').insert({
+    character_id: input.characterId,
+    snapshot_id: snapshotId,
+    kind: 'level_up',
+    path: 'level-up',
+    new_value: input.form.toLevel,
+    level_up: input.form,
+  })
+  if (error) {
+    if (/changes_one_open_level_up/.test(error.message)) throw new Error('Прошлое повышение уровня ещё ждёт мастера.')
+    throw new Error(describeWriteError(error.message))
+  }
 }

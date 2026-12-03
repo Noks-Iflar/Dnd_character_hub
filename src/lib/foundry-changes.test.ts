@@ -60,4 +60,40 @@ describe('buildChangesFile', () => {
       { actorId: 'actorA', name: 'c1', changeIds: ['a4'], changes: [{ kind: 'set', path: 'system.currency.sp', value: 3, was: 1 }] },
     ])
   })
+
+  it('an accepted homebrew item goes to the file as Foundry data over its library base', () => {
+    const file = buildChangesFile(
+      [character('c1', 'actorA')],
+      [
+        change({
+          id: 'h1', kind: 'add_homebrew', path: 'add-homebrew', newValue: 1, createdAt: '2026-11-16T10:00:00Z',
+          itemName: 'Щит Рыцаря', itemUuid: 'Compendium.x.Item.shield',
+          homebrew: { v: 1, name: 'Щит Рыцаря', description: '', baseUuid: 'Compendium.x.Item.shield', baseType: 'equipment', baseSubtype: 'shield', rarity: 'veryRare', acBonus: 2 },
+        }),
+        change({ id: 'h2', kind: 'add_homebrew', path: 'add-homebrew', newValue: 1, createdAt: '2026-11-16T11:00:00Z', itemName: 'Нет', homebrew: { v: 1, name: 'Нет' }, review: null }),
+      ],
+    )
+    const [only] = file.characters
+    expect(only?.changeIds).toEqual(['h1'])
+    expect(only?.changes).toEqual([
+      {
+        kind: 'add_homebrew',
+        name: 'Щит Рыцаря',
+        base: 'Compendium.x.Item.shield',
+        addProperties: ['mgc'],
+        data: { name: 'Щит Рыцаря', flags: { dndhub: { homebrew: true } }, system: { rarities: ['veryRare'], attunement: '', armor: { magicalBonus: '2' } } },
+      },
+    ])
+  })
+  it('an accepted level-up goes into the file as a list of choices', () => {
+    const levelUp = { v: 1, classItemId: 'cls0000000000001', className: 'Воин', classIdentifier: 'fighter', fromLevel: 9, toLevel: 10, hp: { mode: 'roll', roll: 7 }, asi: null, subclass: null, traits: [], spells: [], notes: 'Хочу щит' }
+    const file = buildChangesFile(
+      [character('c1', 'actorA')],
+      [change({ id: 'l1', kind: 'level_up', path: 'level-up', newValue: 10, createdAt: '2026-11-16T10:00:00Z', levelUp })],
+    )
+    expect(file.characters[0]?.changes).toEqual([
+      { kind: 'level_up', classItemId: 'cls0000000000001', className: 'Воин', toLevel: 10, hp: 7, steps: ['Хиты: бросок 7', 'Пожелания: Хочу щит'] },
+    ])
+  })
 })
+
