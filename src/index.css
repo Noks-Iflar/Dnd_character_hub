@@ -52,6 +52,11 @@
   --on-btn-primary: #18171a;
   --btn-secondary: #2e2c33;
   --on-btn-secondary: #e8e4dc;
+  /* coloured strokes: level-up (green), own item (blue) */
+  --btn-green: #2d5a38;
+  --on-btn-green: #eef4ec;
+  --btn-blue: #8ec5e6;
+  --on-btn-blue: #10212c;
   --link: #8ec5e6;
   --tile: #2e2c33;
 
@@ -121,6 +126,10 @@
   --on-btn-primary: #f4ecd9;
   --btn-secondary: #dccdae;
   --on-btn-secondary: #2a221b;
+  --btn-green: #2d5a38;
+  --on-btn-green: #f4ecd9;
+  --btn-blue: #2c6890;
+  --on-btn-blue: #f4ecd9;
   --link: #285f80;
   --tile: #f4ecd9;
 
@@ -1641,6 +1650,25 @@ details.add-entry > summary::-webkit-details-marker {
 }
 .brush-btn--secondary::before {
   background-color: var(--btn-secondary);
+}
+.brush-btn--green {
+  color: var(--on-btn-green);
+  font-weight: 700;
+}
+.brush-btn--green::before {
+  background-color: var(--btn-green);
+}
+.brush-btn--blue {
+  color: var(--on-btn-blue);
+  font-weight: 700;
+}
+.brush-btn--blue::before {
+  background-color: var(--btn-blue);
+}
+.line-icon {
+  flex: none;
+  margin-right: 6px;
+  vertical-align: -4px;
 }
 .brush-btn--link {
   min-height: 44px;

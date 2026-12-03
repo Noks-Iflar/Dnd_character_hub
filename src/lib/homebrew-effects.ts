@@ -190,3 +190,56 @@ export function buildEffect(name: string, list: readonly HomebrewEffect[], magic
 }
 
 export const isAbility = (v: string): v is AbilityKey => (ABILITIES as readonly string[]).includes(v)
+
+/** A condition an attack or a save puts on the target (like the knight's shield knocking prone). */
+export type HomebrewRider = { status: string; /** null: until removed */ seconds: number | null }
+
+/** Conditions as they read on the target. Keys are dnd5e status ids. */
+export const RIDER_RU: Record<string, string> = {
+  prone: 'сбита с ног',
+  grappled: 'схвачена',
+  restrained: 'опутана',
+  frightened: 'испугана',
+  poisoned: 'отравлена',
+  blinded: 'ослеплена',
+  deafened: 'оглохла',
+  charmed: 'очарована',
+  stunned: 'ошеломлена',
+  paralyzed: 'парализована',
+  incapacitated: 'недееспособна',
+}
+
+export const RIDER_DURATIONS: { seconds: number | null; label: string }[] = [
+  { seconds: null, label: 'пока не снимут' },
+  { seconds: 6, label: '1 раунд' },
+  { seconds: 60, label: '1 минута' },
+  { seconds: 600, label: '10 минут' },
+  { seconds: 3600, label: '1 час' },
+]
+
+export const riderLine = (r: HomebrewRider): string => {
+  const d = RIDER_DURATIONS.find((x) => x.seconds === r.seconds)
+  return `цель ${RIDER_RU[r.status] ?? r.status}${r.seconds ? ` (${d?.label ?? `${r.seconds} с`})` : ''}`
+}
+
+export const isRider = (r: unknown): r is HomebrewRider =>
+  typeof r === 'object' && r !== null && typeof (r as HomebrewRider).status === 'string' && (r as HomebrewRider).status in RIDER_RU
+
+/** The condition effect kept on the item and applied to the target by an activity (transfer: false), as on real items. */
+export function buildRiderEffect(r: HomebrewRider, magical: boolean, id: string): Json {
+  const label = CONDITION_RU[r.status] ?? r.status
+  return {
+    _id: id,
+    name: label.charAt(0).toUpperCase() + label.slice(1),
+    img: 'icons/svg/aura.svg',
+    type: 'base',
+    description: '',
+    transfer: false,
+    disabled: false,
+    statuses: [r.status],
+    tint: '#ffffff',
+    duration: { value: r.seconds, units: 'seconds', expiry: null, expired: false },
+    flags: { dndhub: { homebrew: true } },
+    system: { changes: [], rider: { statuses: [] }, conditions: '{}', magical },
+  }
+}

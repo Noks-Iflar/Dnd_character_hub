@@ -1,6 +1,6 @@
 import { BrushButton } from '../../components/BrushButton'
 import { DAMAGE_RU, type DamageType, type HomebrewHeal, type HomebrewSave, type HomebrewSpell } from '../../lib/homebrew'
-import { EFFECT_KINDS, EFFECTS, newEffect, TARGETS, type EffectKind, type HomebrewEffect } from '../../lib/homebrew-effects'
+import { EFFECT_KINDS, EFFECTS, newEffect, RIDER_DURATIONS, RIDER_RU, TARGETS, type EffectKind, type HomebrewEffect, type HomebrewRider } from '../../lib/homebrew-effects'
 import { ABILITIES, ABILITY_LABEL, type AbilityKey } from '../../lib/snapshot/sheet'
 import { LibraryPicker } from '../library/LibraryPicker'
 
@@ -200,6 +200,62 @@ export function SaveEditor({ save, onChange, showCost }: { save: HomebrewSave; o
       <label className="check-row">
         <input type="checkbox" checked={save.half} onChange={(e) => set({ half: e.target.checked })} />
         При успешном спасброске — половина урона
+      </label>
+      <RiderFields rider={save.rider} note={save.note} when="При провале цель" onChange={set} />
+    </>
+  )
+}
+
+/** A condition put on the target (prone, grappled...) and a free-text note for what Foundry cannot do (pushing). */
+export function RiderFields({
+  rider,
+  note,
+  when,
+  onChange,
+}: {
+  rider: HomebrewRider | null | undefined
+  note: string | undefined
+  when: string
+  onChange: (patch: { rider?: HomebrewRider | null; note?: string }) => void
+}) {
+  return (
+    <>
+      <div className="filter-grid">
+        <label className="field">
+          {when}
+          <select
+            className="select"
+            value={rider?.status ?? ''}
+            onChange={(e) => onChange({ rider: e.target.value ? { status: e.target.value, seconds: rider?.seconds ?? null } : null })}
+          >
+            <option value="">ничего</option>
+            {Object.entries(RIDER_RU).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {rider && (
+          <label className="field">
+            Сколько длится
+            <select
+              className="select"
+              value={rider.seconds ?? ''}
+              onChange={(e) => onChange({ rider: { ...rider, seconds: e.target.value === '' ? null : Number(e.target.value) } })}
+            >
+              {RIDER_DURATIONS.map((d) => (
+                <option key={d.label} value={d.seconds ?? ''}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      <label className="field">
+        Что ещё происходит (покажется в чате при использовании)
+        <input value={note ?? ''} maxLength={300} placeholder="Например: цель отталкивается на 10 фт" onChange={(e) => onChange({ note: e.target.value })} />
       </label>
     </>
   )
