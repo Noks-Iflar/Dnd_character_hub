@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { lookupFrom, parseClassesExport } from './class-catalog'
+import { lookupFrom, parseClassesExport, type CatalogRow } from './class-catalog'
 import { classItems, levelUpPlan } from './levelup'
 import { catalogName, grantedNames, itemNames, optionChoices, traitChoices, knownSpellNames, missingGrants, spellFits } from './levelup-catalog'
 import { parseLibraryExport } from './library'
@@ -25,11 +25,13 @@ describe.skipIf(!has)('level-up with the real class catalog and library', () => 
     const src: JsonObject = raw.source ?? raw
     return { src, plan: levelUpPlan(src, String(classItems(src)[0]!._id))! }
   }
-  const rows = catalog()
+  // read lazily: a skipped describe still runs its body, and CI has no fixtures/
+  let cached: ReturnType<typeof catalog> | null = null
+  const rowsOf = () => (cached ??= catalog())
 
   it('Merik 9 → 10: Improved Combat Superiority is missing from the world, the GM adds it by hand', () => {
     const { plan } = load(files.merik)
-    const lookup = lookupFrom(rows, plan.classIdentifier)
+    const lookup = lookupFrom(rowsOf(), plan.classIdentifier)
     expect(grantedNames(plan, lookup)).toEqual([])
     expect(missingGrants(plan, lookup)).toEqual(['Improved Co'])
     expect(lookup.subclasses.map((s) => s.name)).toEqual(expect.arrayContaining(['Мастер битвы']))
@@ -41,7 +43,7 @@ describe.skipIf(!has)('level-up with the real class catalog and library', () => 
 
   it('Daiden warlock 9 → 10: cantrips only from the warlock list and not already known', () => {
     const { src, plan } = load(files.daiden)
-    const lookup = lookupFrom(rows, plan.classIdentifier)
+    const lookup = lookupFrom(rowsOf(), plan.classIdentifier)
     expect(grantedNames(plan, lookup)).toHaveLength(1)
     const cantrip = plan.choices.find((c) => c.title === 'Фокусы')!
     const known = knownSpellNames(src.items as unknown[])
@@ -120,10 +122,20 @@ describe('option and trait lists', () => {
 
 const party12 = 'fixtures/snapshots/party-2026-12.json'
 describe.skipIf(!existsSync(party12) || !existsSync(files.classes))('current party (December) with the new class export', () => {
-  const r = parseClassesExport(readFileSync(files.classes, 'utf8'))
-  if (!r.ok) throw new Error(r.error)
-  const party: JsonObject[] = JSON.parse(readFileSync(party12, 'utf8')).snapshots.map((s: { source: JsonObject }) => s.source)
-  const who = (name: string) => party.find((s) => s.name === name)!
+  // read lazily: a skipped describe still runs its body, and CI has no fixtures/
+  let rows: CatalogRow[] | null = null
+  const r = {
+    get rows() {
+      if (!rows) {
+        const parsed = parseClassesExport(readFileSync(files.classes, 'utf8'))
+        if (!parsed.ok) throw new Error(parsed.error)
+        rows = parsed.rows
+      }
+      return rows
+    },
+  }
+  const who = (name: string) =>
+    (JSON.parse(readFileSync(party12, 'utf8')).snapshots as { source: JsonObject }[]).map((s) => s.source).find((s) => s.name === name)!
 
   it('Muaren, ranger 5 / rogue 4: each class levels on its own, the character becomes 10', () => {
     const src = who('Муарен')
